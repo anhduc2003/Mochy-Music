@@ -58,11 +58,9 @@
     <string name="yt_sync_dialog_upload_body">Mỗi danh sách phát chỉ có trong Mochy sẽ có một bản sao riêng tư trên tài khoản YouTube của bạn. Sau đó, mọi thay đổi sẽ áp dụng cho cả hai.</string>
     <string name="yt_sync_cancel">Hủy</string>
     <string name="yt_login_title">Đăng nhập YouTube</string>
-    <string name="yt_login_subtitle">Trang đăng nhập chính thức của Google. Mochy không bao giờ nhìn thấy mật khẩu của bạn.</string>
     <string name="yt_login_signed_in_as">Đã đăng nhập với tên %1$s</string>
     <string name="yt_login_signed_in_general">Đã đăng nhập vào YouTube</string>
     <string name="yt_login_failed">Không thể hoàn tất đăng nhập. Vui lòng thử lại.</string>
-    <string name="yt_login_back">Quay lại</string>
     <string name="tunemymusic_info_intro">Hoạt động với bất kỳ dịch vụ nào mà TuneMyMusic hỗ trợ, bao gồm cả danh sách phát riêng tư và bài hát đã thích.</string>
     <string name="tunemymusic_step_1">Mở TuneMyMusic và chọn dịch vụ nguồn bạn đang dùng (Spotify, Apple Music, Tidal, Amazon Music…).</string>
     <string name="tunemymusic_step_2">Đăng nhập tại đó và chọn các danh sách phát cùng bài hát đã thích cần chuyển.</string>

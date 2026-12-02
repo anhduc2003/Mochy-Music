@@ -59,11 +59,9 @@
     <string name="yt_sync_dialog_upload_body">Mochy에만 있는 각 재생목록을 YouTube 계정에 비공개로 복사합니다. 이후 변경 사항은 양쪽에 적용됩니다.</string>
     <string name="yt_sync_cancel">취소</string>
     <string name="yt_login_title">YouTube에 로그인</string>
-    <string name="yt_login_subtitle">Google의 공식 로그인 페이지입니다. Mochy에는 비밀번호가 공개되지 않습니다.</string>
     <string name="yt_login_signed_in_as">%1$s 계정으로 로그인됨</string>
     <string name="yt_login_signed_in_general">YouTube에 로그인됨</string>
     <string name="yt_login_failed">로그인을 완료할 수 없습니다. 다시 시도하세요.</string>
-    <string name="yt_login_back">뒤로</string>
     <string name="tunemymusic_info_intro">TuneMyMusic이 지원하는 모든 서비스에서 비공개 재생목록과 좋아요 표시한 곡까지 가져올 수 있습니다.</string>
     <string name="tunemymusic_step_1">TuneMyMusic을 열고 가져올 서비스(Spotify, Apple Music, Tidal, Amazon Music 등)를 선택하세요.</string>
     <string name="tunemymusic_step_2">해당 서비스에 로그인하고 옮길 재생목록과 좋아요 표시한 곡을 선택하세요.</string>

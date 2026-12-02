@@ -64,12 +64,9 @@
 
     <!-- Iniciar sesión en YouTube -->
     <string name="yt_login_title">Iniciar sesión en YouTube</string>
-    <string name="yt_login_subtitle">Página oficial de inicio de sesión de Google. Mochy nunca ve tu contraseña.</string>
     <string name="yt_login_signed_in_as">Sesión iniciada como %1$s</string>
     <string name="yt_login_signed_in_general">Sesión iniciada en YouTube</string>
     <string name="yt_login_failed">No se pudo completar el inicio de sesión. Inténtalo de nuevo.</string>
-    <string name="yt_login_back">Atrás</string>
-
     <!-- Importar con TuneMyMusic -->
     <string name="tunemymusic_info_intro">Funciona con cualquier servicio compatible con TuneMyMusic, incluyendo listas privadas y canciones que te gustan.</string>
     <string name="tunemymusic_step_1">Abre TuneMyMusic y elige el servicio de origen (Spotify, Apple Music, Tidal, Amazon Music…).</string>

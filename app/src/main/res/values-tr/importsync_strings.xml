@@ -59,11 +59,9 @@
     <string name="yt_sync_dialog_upload_body">Yalnızca Mochy\'de var olan her çalma listesi YouTube hesabında özel bir kopya alır. Sonrasında değişiklikler ikisine de gider.</string>
     <string name="yt_sync_cancel">İptal</string>
     <string name="yt_login_title">YouTube\'a giriş yap</string>
-    <string name="yt_login_subtitle">Google\'ın kendi giriş sayfası. Mochy şifreni asla görmez.</string>
     <string name="yt_login_signed_in_as">%1$s olarak giriş yapıldı</string>
     <string name="yt_login_signed_in_general">YouTube\'a giriş yapıldı</string>
     <string name="yt_login_failed">Giriş tamamlanamadı. Tekrar dene.</string>
-    <string name="yt_login_back">Geri</string>
     <string name="tunemymusic_info_intro">TuneMyMusic\'in desteklediği her servisle çalışır, özel çalma listeleri ve beğenilen şarkılar dahil.</string>
     <string name="tunemymusic_step_1">TuneMyMusic\'i aç ve geldiğin servisi seç (Spotify, Apple Music, Tidal, Amazon Music…).</string>
     <string name="tunemymusic_step_2">Orada giriş yap ve taşımak istediğin çalma listelerini ve beğenilen şarkıları seç.</string>

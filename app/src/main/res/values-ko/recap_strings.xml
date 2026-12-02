@@ -66,7 +66,6 @@
     <string name="rc_story_journey_started">%1$s님이 Mochy와 함께하기 시작한 날</string>
     <string name="rc_story_journey_listening">지금까지 음악을 들은 총 시간</string>
     <string name="rc_story_journey_bye">다음에도 함께해요!</string>
-    <string name="rc_story_tap">탭하세요!</string>
     <string name="rc_story_month_is">%1$s 기록</string>
     <string name="rc_story_out_of_100" formatted="false">전체 100% 중</string>
     <string name="rc_story_weekday_at_this_time">그리고 이 시간대에,</string>
@@ -79,21 +78,6 @@
     </plurals>
     <string name="rc_story_more_than_second">2위보다 더 많이 들었어요!</string>
     <string name="rc_story_nothing_close">다른 곡과는 비교할 수 없을 만큼!</string>
-    <string name="rc_story_again">다시\n또\n다시</string>
-    <string name="rc_story_this_artist">이\n아티스트…</string>
-    <string name="rc_story_recognize_artist">이 아티스트를\n아시나요?</string>
-    <string name="rc_story_favorite_artist">이번 달 가장 좋아한 아티스트예요!</string>
-    <plurals name="rc_story_plays">
-        <item quantity="other">%1$d회 재생</item>
-    </plurals>
-    <string name="rc_story_x_plays">회 재생</string>
-    <string name="rc_story_plays_bang">재생했어요!</string>
-    <string name="rc_story_might_recognize">이 곡은\n아실 거예요!</string>
-    <string name="rc_story_which_one">어떤 곡일까요…</string>
-    <string name="rc_story_hear_melody">멜로디를\n들어 보세요…</string>
-    <string name="rc_story_title_by">%1$s\n아티스트: %2$s</string>
-    <string name="rc_story_favourite_song">이번 달 가장\n좋아한 곡이에요!</string>
-    <string name="rc_story_bill">음악 영수증을 확인해 볼까요?</string>
     <string name="rc_story_receipt_recap">%1$s 되돌아보기</string>
     <string name="rc_story_receipt_printed">%1$s/%2$s 출력</string>
     <string name="rc_story_receipt_top_artist">최다 감상 아티스트</string>

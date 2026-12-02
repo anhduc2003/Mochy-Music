@@ -64,12 +64,9 @@
 
     <!-- YouTube Login Screen -->
     <string name="yt_login_title">Entrar no YouTube</string>
-    <string name="yt_login_subtitle">Página de login oficial do Google. O Mochy nunca vê sua senha.</string>
     <string name="yt_login_signed_in_as">Conectado como %1$s</string>
     <string name="yt_login_signed_in_general">Conectado ao YouTube</string>
     <string name="yt_login_failed">Não foi possível concluir o login. Tente novamente.</string>
-    <string name="yt_login_back">Voltar</string>
-
     <!-- TuneMyMusic Import Screen -->
     <string name="tunemymusic_info_intro">Funciona com qualquer serviço compatível com o TuneMyMusic, incluindo playlists privadas e músicas curtidas.</string>
     <string name="tunemymusic_step_1">Abra o TuneMyMusic e escolha o serviço de origem (Spotify, Apple Music, Tidal, Amazon Music…).</string>

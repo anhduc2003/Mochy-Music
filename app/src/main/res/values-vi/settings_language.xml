@@ -215,7 +215,6 @@
     <string name="spotify_canvas_row_off">Tắt</string>
     <string name="spotify_canvas_row_on">Bật</string>
     <string name="spotify_canvas_sign_in">Đăng nhập Spotify</string>
-    <string name="spotify_canvas_sign_in_subtitle">Trên trang riêng của Spotify. Mochy chỉ dùng để tìm canvas</string>
     <string name="spotify_canvas_sign_out">Đăng xuất</string>
     <string name="spotify_canvas_signed_in">Đã đăng nhập Spotify</string>
     <string name="spotify_canvas_signed_out">Chưa đăng nhập</string>

@@ -120,7 +120,6 @@
     <string name="rc_story_journey_started">%1$s você começou sua jornada no Mochy em</string>
     <string name="rc_story_journey_listening">e já passou um total de</string>
     <string name="rc_story_journey_bye">até mais, parceiro!</string>
-    <string name="rc_story_tap">TOQUE!</string>
     <string name="rc_story_month_is">%1$s é</string>
     <string name="rc_story_out_of_100" formatted="false">de 100%</string>
     <string name="rc_story_weekday_at_this_time">e, neste horário,</string>
@@ -135,22 +134,6 @@
     </plurals>
     <string name="rc_story_more_than_second">mais do que o seu segundo colocado!</string>
     <string name="rc_story_nothing_close">nada chega nem perto!</string>
-    <string name="rc_story_again">De novo\ne\nde novo</string>
-    <string name="rc_story_this_artist">este\nartista…</string>
-    <string name="rc_story_recognize_artist">Reconhece\neste artista?</string>
-    <string name="rc_story_favorite_artist">esse é seu artista favorito deste mês!</string>
-    <plurals name="rc_story_plays">
-        <item quantity="one">%1$d reprodução</item>
-        <item quantity="other">%1$d reproduções</item>
-    </plurals>
-    <string name="rc_story_x_plays">× reproduções</string>
-    <string name="rc_story_plays_bang">Reproduções!</string>
-    <string name="rc_story_might_recognize">Você talvez reconheça isto!</string>
-    <string name="rc_story_which_one">hmm, qual será…</string>
-    <string name="rc_story_hear_melody">Ouça a\nmelodia…</string>
-    <string name="rc_story_title_by">%1$s por\n%2$s</string>
-    <string name="rc_story_favourite_song">Sua música favorita\ndeste mês!!!</string>
-    <string name="rc_story_bill">Vamos ver sua conta</string>
     <string name="rc_story_receipt_recap">Retrospectiva de %1$s</string>
     <string name="rc_story_receipt_printed">gerada em %1$s/%2$s</string>
     <string name="rc_story_receipt_top_artist">Artista principal</string>
