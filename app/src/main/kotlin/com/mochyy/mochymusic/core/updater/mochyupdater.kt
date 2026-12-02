@@ -463,7 +463,9 @@ fun UpdateScreen(navController: NavHostController) {
                                             text = annotatedText,
                                             onClick = { offset ->
                                                 annotatedText.getStringAnnotations("URL", offset, offset).firstOrNull()?.let {
-                                                    ContextCompat.startActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(it.item)), null)
+                                                    if (ApkVerifier.isSafeExternalWebUrl(it.item)) {
+                                                        ContextCompat.startActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(it.item)), null)
+                                                    }
                                                 }
                                             },
                                             style = MaterialTheme.typography.bodyMedium.copy(

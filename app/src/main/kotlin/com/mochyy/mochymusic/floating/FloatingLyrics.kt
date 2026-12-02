@@ -2,8 +2,13 @@
 
 package com.mochyy.mochymusic.floating
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import android.view.View
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.Lifecycle
@@ -62,11 +67,30 @@ class FloatingLyrics(
     private val scope: CoroutineScope,
 ) {
     private val appVisible = MutableStateFlow(true)
+    private val powerManager = context.getSystemService(PowerManager::class.java)
+    private val screenOn = MutableStateFlow(powerManager?.isInteractive != false)
+
+    // dropped on close: hidden until mochy is opened again
+    private val dismissed = MutableStateFlow(false)
     private val state = PillState { player.value }
     private var job: Job? = null
     private var openJob: Job? = null
     private var window: StatusWindow? = null
     private var follow: Job? = null
+    private var screenReceiverRegistered = false
+
+    @Volatile
+    var isOpen: Boolean = false
+        private set
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> screenOn.value = false
+                Intent.ACTION_SCREEN_ON -> screenOn.value = true
+            }
+        }
+    }
 
     private val visibility = LifecycleEventObserver { _, _ ->
         appVisible.value = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -96,11 +120,22 @@ class FloatingLyrics(
     fun start() {
         if (job != null) return
         appVisible.value = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        screenOn.value = powerManager?.isInteractive != false
+        if (!screenReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(visibility)
         job = scope.launch {
             val wanted = context.dataStore.data.map { it[FloatingLyricsKey] ?: false }.distinctUntilChanged()
             val hasSong = song.map { it != null }.distinctUntilChanged()
-            combine(wanted, appVisible, hasSong) { on, visible, playing -> on && !visible && playing }
+            combine(wanted, appVisible, dismissed, hasSong, screenOn) { on, visible, gone, playing, interactive ->
+                on && !visible && !gone && playing && interactive
+            }
                 .distinctUntilChanged()
                 .collectLatest { show ->
                     if (!show) {
@@ -123,6 +158,10 @@ class FloatingLyrics(
     }
 
     fun stop() {
+        if (screenReceiverRegistered) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
         ProcessLifecycleOwner.get().lifecycle.removeObserver(visibility)
         job?.cancel()
         job = null
@@ -171,6 +210,7 @@ class FloatingLyrics(
                 return@launch
             }
             window = bar
+            isOpen = true
             follow = launch {
                 launch {
                     combine(
@@ -188,6 +228,7 @@ class FloatingLyrics(
     private fun close() {
         openJob?.cancel()
         openJob = null
+        isOpen = false
         follow?.cancel()
         follow = null
         window?.remove()

@@ -51,6 +51,8 @@ import com.mochyy.mochymusic.module.monochrome.MonochromeModule
 import com.mochyy.mochymusic.module.soundcloud.SoundCloudModule
 import com.mochyy.mochymusic.modules.ModuleEntry
 import com.mochyy.mochymusic.modules.ModuleOrigin
+import com.mochyy.mochymusic.modules.browser.ModuleFeed
+import com.mochyy.mochymusic.modules.security.ModuleUrlGuard
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import java.io.File
@@ -70,12 +72,24 @@ private fun logoFor(id: String): Int? = when (id) {
     else -> null
 }
 
-/** a module's picture as coil reads it: a file the zip brought, or a link */
-internal fun artModel(art: String?): Any? = art?.let { if (it.startsWith("/")) File(it) else it }
+/** a module's picture as coil reads it: a file the zip brought, or a safe remote link */
+internal fun artModel(art: String?): Any? {
+    val raw = art?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (raw.startsWith("/")) {
+        // only files inside module_files or module_data, never random app/device paths
+        val file = runCatching { File(raw).canonicalFile }.getOrNull() ?: return null
+        val path = file.path
+        return if ("/module_files/" in path || "/module_data/" in path) file else null
+    }
+    return raw.takeIf(ModuleUrlGuard::isSafeRemoteUrl)
+}
+
+/** a store picture as coil reads it: the feed's host is blocked for modules, so its own pictures are let through here and only here */
+internal fun storeArtModel(art: String?): Any? = art?.trim()?.takeIf(ModuleFeed::isOwnPicture) ?: artModel(art)
 
 /** the module's own icon, a built-in logo, or its first letter on a colour of its own when it has neither */
 @Composable
-internal fun ModuleLogo(id: String, name: String, size: Int = 46, art: String? = null, corner: Float = 0.26f) {
+internal fun ModuleLogo(id: String, name: String, size: Int = 46, art: String? = null, corner: Float = 0.26f, fromStore: Boolean = false) {
     val logo = logoFor(id)
     Box(
         modifier = Modifier
@@ -90,7 +104,7 @@ internal fun ModuleLogo(id: String, name: String, size: Int = 46, art: String? =
                 // has and this draws once per row, which is felt while a long store list scrolls. The letter stays
                 // underneath until the picture is actually in, so a slow or broken link still leaves the module
                 // recognisable instead of a blank square.
-                val painter = coil3.compose.rememberAsyncImagePainter(model = artModel(art))
+                val painter = coil3.compose.rememberAsyncImagePainter(model = if (fromStore) storeArtModel(art) else artModel(art))
                 // coil 3 hands the state over as a flow, so it is collected: reading the flow itself and asking whether
                 // it is a Success is a check that can never be true, which left the letter under every picture
                 val state by painter.state.collectAsState()
@@ -141,6 +155,7 @@ internal fun featureIcon(feature: ModuleFeature): Int = when (feature) {
     ModuleFeature.Lyrics -> R.drawable.lyrics
     ModuleFeature.Look -> R.drawable.palette
     ModuleFeature.Metadata -> R.drawable.info
+    ModuleFeature.AudioProcessor -> R.drawable.graphic_eq
 }
 
 internal fun featureLabel(feature: ModuleFeature): Int = when (feature) {
@@ -148,6 +163,7 @@ internal fun featureLabel(feature: ModuleFeature): Int = when (feature) {
     ModuleFeature.Lyrics -> R.string.module_adds_lyrics
     ModuleFeature.Look -> R.string.module_adds_look
     ModuleFeature.Metadata -> R.string.module_adds_metadata
+    ModuleFeature.AudioProcessor -> R.string.module_adds_audio
 }
 
 /** "Songs · Lyrics", what a module adds in a few words */
@@ -199,6 +215,10 @@ internal fun moduleOrigin(entry: ModuleEntry): String = stringResource(
 /** a module only changes how mochy looks (or adds pages and menu rows), it brings nothing to play or read */
 internal val ModuleEntry.isLookOnly: Boolean
     get() = adds(ModuleFeature.Look) && !adds(ModuleFeature.AudioSource) && !adds(ModuleFeature.Lyrics) && !adds(ModuleFeature.Metadata)
+
+/** a module that only brings effects for the mixer */
+internal val ModuleEntry.isEffectsOnly: Boolean
+    get() = adds(ModuleFeature.AudioProcessor) && module.adds.all { it == ModuleFeature.AudioProcessor }
 
 /** a module added from a link or a zip, the only kind that can be removed */
 internal val ModuleEntry.removable: Boolean

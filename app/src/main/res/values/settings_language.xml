@@ -46,7 +46,6 @@
     <string name="spotify_canvas_signed_out">Not signed in</string>
     <string name="spotify_canvas_sign_in">Sign in to Spotify</string>
     <string name="spotify_canvas_sign_out">Sign out</string>
-    <string name="spotify_canvas_sign_in_subtitle">On Spotify\'s own page. Mochy only uses it to find canvases</string>
     <string name="spotify_canvas_note">Your sign-in stays in Mochy on this phone, and Spotify import uses the same one. Spotify doesn\'t officially allow this, so use it at your own risk.</string>
     <string name="appearance_global">Global Appearance</string>
     <string name="appearance_blur">Blur</string>
@@ -242,4 +241,11 @@
     <string name="settings_floating_lyrics">Floating lyrics</string>
     <string name="settings_floating_lyrics_desc">The line being sung takes the artist\'s place in the notification, on the lock screen and in the car, and rides in a black capsule you can drag anywhere and pinch wider or narrower once Mochy is out of sight</string>
     <string name="settings_floating_lyrics_detail">The capsule needs permission to show over other apps and starts below the status bar. Drag it to move, or drag the bottom-right grip to change its width. Two fingers can also pinch its width. Position and width are saved for next time. A long line steps its text down until it fits, and the words sweep as they\'re sung when the song has word timings.</string>
+    <string name="settings_notification_lyrics">Lyrics in the notification</string>
+    <string name="settings_notification_lyrics_desc">The line being sung shows as the song title in the notification and on the lock screen while the screen is on. Apps that read what\'s playing see it too</string>
+    <string name="settings_island_lyrics">Lyrics on the island</string>
+    <string name="settings_island_lyrics_desc">The line being sung shows on HyperOS\'s island, or in the status bar on other phones, while music plays and the screen is on</string>
+    <string name="settings_island_lyrics_permission">Turn on live updates for Mochy so the lyrics can show on the island</string>
+    <string name="island_lyrics_channel">Lyrics on the island</string>
+    <string name="island_lyrics_song">%1$s · %2$s</string>
 </resources>

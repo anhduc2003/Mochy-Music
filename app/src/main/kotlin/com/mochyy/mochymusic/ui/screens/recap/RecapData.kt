@@ -5,7 +5,9 @@
 
 package com.mochyy.mochymusic.ui.screens.recap
 
+import android.content.Context
 import androidx.compose.runtime.Immutable
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.RecapEventRow
 import com.mochyy.mochymusic.db.entities.Song
@@ -129,13 +131,19 @@ class ListeningStats(
 sealed interface RecapAvailability {
     data class Ready(val stats: ListeningStats, val monthProgressPercent: Int) : RecapAvailability
 
-    /** Not unlocked yet; [comeBack] finishes "come back later ...". */
-    data class NotYet(val comeBack: String) : RecapAvailability
+    /** Not unlocked yet; [comeBackText] finishes "come back later ...". */
+    class NotYet(val comeBackText: (Context) -> String) : RecapAvailability
 }
+
+// the plays a period's stats were made from, for the year story's album and month by month pages
+internal class RecapPlays(val events: List<RecapEventRow>, val songs: Map<String, Song>)
 
 internal object RecapRepository {
 
-    suspend fun load(db: MusicDatabase, range: StatsRange): ListeningStats = withContext(Dispatchers.IO) {
+    suspend fun load(db: MusicDatabase, range: StatsRange): ListeningStats = loadWithPlays(db, range).first
+
+    // the stats and the plays behind them, so the year story doesn't read the whole year twice
+    suspend fun loadWithPlays(db: MusicDatabase, range: StatsRange): Pair<ListeningStats, RecapPlays> = withContext(Dispatchers.IO) {
         val from = range.start.toStoredMillis()
         val events = db.recapEvents(from, range.endExclusive.toStoredMillis())
         val ids = events.mapTo(LinkedHashSet()) { it.songId }.toList()
@@ -147,9 +155,10 @@ internal object RecapRepository {
         val running = !today.isBefore(range.start) && today.isBefore(range.endExclusive)
         val previousEnd = if (running) minOf(previous.start.plusDays(ChronoUnit.DAYS.between(range.start, today) + 1), range.start) else range.start
         val previousTotal = db.listeningTotal(previous.start.toStoredMillis(), previousEnd.toStoredMillis()).takeIf { it > 0 }
-        withContext(Dispatchers.Default) {
+        val stats = withContext(Dispatchers.Default) {
             aggregate(range, events, songs, playedBefore, previousTotal, running, today)
         }
+        stats to RecapPlays(events, songs)
     }
 
     /**
@@ -164,7 +173,7 @@ internal object RecapRepository {
             val stats = load(db, range)
             if (stats.songCount > 0) return RecapAvailability.Ready(stats, progressOf(range, today))
         }
-        return RecapAvailability.NotYet("once you've played a song")
+        return RecapAvailability.NotYet { context -> context.getString(R.string.recap_not_yet_single) }
     }
 
     private fun progressOf(range: StatsRange, today: LocalDate): Int = when {
@@ -182,10 +191,14 @@ internal object RecapRepository {
             val stats = load(db, previous)
             if (stats.songCount >= RecapMinSongs) return RecapAvailability.Ready(stats, 100)
             val unlock = today.withDayOfMonth(RecapFirstDay)
-            return RecapAvailability.NotYet(
-                "on ${unlock.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} $RecapFirstDay, " +
-                    "once you've played $RecapMinSongs songs",
-            )
+            return RecapAvailability.NotYet { context ->
+                context.getString(
+                    R.string.recap_not_yet_date,
+                    unlock.month.getDisplayName(TextStyle.FULL, Locale.getDefault()),
+                    RecapFirstDay,
+                    RecapMinSongs,
+                )
+            }
         }
         val stats = load(db, thisMonth)
         if (stats.songCount >= RecapMinSongs) {
@@ -193,14 +206,22 @@ internal object RecapRepository {
             return RecapAvailability.Ready(stats, percent)
         }
         val missing = RecapMinSongs - stats.songCount
-        return RecapAvailability.NotYet(
-            "when you've played $missing more ${if (missing == 1) "song" else "songs"} this month",
-        )
+        return RecapAvailability.NotYet { context ->
+            val word = if (missing == 1) context.getString(R.string.recap_song_singular) else context.getString(R.string.recap_song_plural)
+            context.getString(R.string.recap_not_yet_missing, missing, word)
+        }
     }
 
     /** First day anything was played, for the Stats timeline and as a fallback join date. */
     suspend fun firstPlayDate(db: MusicDatabase): LocalDate? = withContext(Dispatchers.IO) {
         db.firstEventTimestamp()?.let { storedMillisToDateTime(it).toLocalDate() }
+    }
+
+    /** First day a specific artist was ever played in Mochy (matched by trimmed lowercase name). */
+    suspend fun firstPlayDateForArtist(db: MusicDatabase, artistName: String): LocalDate? = withContext(Dispatchers.IO) {
+        val key = artistName.trim().lowercase()
+        if (key.isEmpty()) return@withContext null
+        db.firstEventTimestampForArtist(key)?.let { storedMillisToDateTime(it).toLocalDate() }
     }
 
     private fun aggregate(

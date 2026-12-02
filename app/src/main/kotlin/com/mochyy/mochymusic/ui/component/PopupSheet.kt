@@ -44,6 +44,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -61,6 +62,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -71,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -105,7 +108,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -113,8 +119,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.player.menu.MenuSurface
+import com.mochyy.mochymusic.ui.player.menu.resolvedSheetRowSurface
+import com.mochyy.mochymusic.ui.player.menu.resolvedSheetSurface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -174,6 +183,15 @@ class PopupSheetState {
         /** Laid-out sheet height in px; 0 until first measured. */
         var heightPx by mutableFloatStateOf(0f)
 
+        /** Laid-out sheet width in px; 0 until first measured. */
+        var widthPx by mutableFloatStateOf(0f)
+
+        /** Resting position of this frame inside the host (before its own slide/recede transform), for shared-element morphs. */
+        var layoutLeftPx by mutableFloatStateOf(0f)
+        var layoutTopPx by mutableFloatStateOf(0f)
+        var hostOrigin by mutableStateOf(Offset.Zero)
+        var bodyCoords: LayoutCoordinates? = null
+
         /** Set once the frame starts leaving. It's removed from the stack when its exit finishes. */
         var closing by mutableStateOf(false)
     }
@@ -223,7 +241,7 @@ class PopupSheetState {
         val covered = frames.getOrNull(index - 1)
         val frame = Frame(locked, buttonBar, fullBleed, covered?.heightPx ?: 0f, onClosed, surface, topFade, content)
         frames.add(index, frame)
-        return PopupSheetHandle(frame)
+        return PopupSheetHandle(this, frame)
     }
 
     /** Closes the front sheet: it plays its exit, then is popped, and the one behind comes forward. */
@@ -256,9 +274,30 @@ class PopupSheetState {
 }
 
 /** One shown sheet, from [PopupSheetState.showWithHandle]. */
-class PopupSheetHandle internal constructor(private val frame: PopupSheetState.Frame) {
+class PopupSheetHandle internal constructor(
+    private val state: PopupSheetState,
+    private val frame: PopupSheetState.Frame,
+) {
     /** True from the moment this sheet starts leaving, however it was closed. Observable. */
     val isClosing: Boolean get() = frame.closing
+
+    /** 0 = off-screen closed, 1 = fully open. Observable, read in draw/layout for synced morphs. */
+    val presence: Float get() = frame.presence
+
+    /** How many sheets sit in front of this one, 0 when frontmost. Observable. */
+    val depthAbove: Float
+        get() {
+            val frames = state.frames
+            val idx = frames.indexOf(frame)
+            return if (idx < 0) 0f else frames.depthAbove(idx)
+        }
+
+    /** Resting top-left of this sheet in root window coordinates (immune to its own slide/scale transform). */
+    val restingOriginInRoot: Offset
+        get() = Offset(frame.hostOrigin.x + frame.layoutLeftPx, frame.hostOrigin.y + frame.layoutTopPx)
+
+    /** Untransformed layout coordinates of this sheet's inner body, for locating children relative to the sheet. */
+    val bodyCoords: LayoutCoordinates? get() = frame.bodyCoords
 
     /** Closes this sheet with its exit animation. Nothing if it is already leaving or gone. */
     fun dismiss() {
@@ -327,6 +366,8 @@ fun PopupSheetHost(
     modifier: Modifier = Modifier,
     // where a tv remote goes back to once the last sheet has left; the sheets hold it until then
     focusReturn: FocusRequester? = null,
+    // false when the content zooms itself out behind the sheet (the recap's share), so the host neither shrinks nor dims it
+    recedeContent: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val active = states.firstOrNull { it.isVisible }
@@ -345,13 +386,14 @@ fun PopupSheetHost(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    if (!recedeContent) return@graphicsLayer
                     // Read inside the layer, not in composition: it changes on every frame of
                     // every drag/transition, and this way only this layer re-runs, not the app.
-                    val p = active?.presence ?: 0f
+                    val p = (active?.presence ?: 0f).coerceIn(0f, 1f)
                     val scale = 1f - BackdropRecede * p
                     scaleX = scale
                     scaleY = scale
-                    shape = RoundedCornerShape((28f * p).dp)
+                    shape = PopupBackdropShapes[(p * PopupBackdropMaxStep + 0.5f).toInt()]
                     clip = p > 0f
                     // While the sheet moves, the app behind is drawn once into a layer and the
                     // zoom moves that - the same as behind the player. Zoomed live, every frame
@@ -373,12 +415,15 @@ fun PopupSheetHost(
         // Only gated on `active`, which changes once per open/close - never on the live
         // presence, which would recompose everything from here down on every drag delta.
         if (active != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.5f * active.presence }
-                    .background(Color.Black)
-            )
+            val sheetDim = ActiveSkin.sheet?.sheet?.dim ?: 0.5f
+            if (recedeContent) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = sheetDim * active.presence }
+                        .background(Color.Black)
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -394,6 +439,12 @@ fun PopupSheetHost(
 }
 
 /** Phone/tablet geometry shared by every frame in a stack. */
+// Pre-allocated rounded shapes (0dp..28dp in 0.5dp steps) so popup open/close never allocates shapes per frame.
+private const val PopupBackdropMaxStep = 56
+private val PopupBackdropShapes = Array(PopupBackdropMaxStep + 1) { step ->
+    RoundedCornerShape((step * 0.5f).dp)
+}
+
 @Immutable
 private data class StackMetrics(
     val isTablet: Boolean,
@@ -418,7 +469,8 @@ private data class StackMetrics(
 
 @Composable
 private fun PopupSheetStack(state: PopupSheetState) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    var hostOrigin by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(Modifier.fillMaxSize().onPlaced { hostOrigin = it.positionInRoot() }) {
         val metrics = StackMetrics(
             isTablet = maxWidth >= TabletBreakpoint,
             floating = com.mochyy.mochymusic.ui.utils.isLandscapeLayout(),
@@ -429,13 +481,20 @@ private fun PopupSheetStack(state: PopupSheetState) {
                 maxOf(WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding(), FloatingMargin).toPx()
             },
         )
+        val parentWidthPx = constraints.maxWidth.toFloat()
 
         // One keyed slot per frame, all at this one call site: pushing or popping a frame never
         // disturbs the others' compositions, so the frame behind keeps its content (scroll
         // position, in-flight work) and simply recedes / comes forward in place.
         for (frame in state.frames.toList()) {
             key(frame) {
-                PopupSheetFrame(state = state, frame = frame, metrics = metrics)
+                PopupSheetFrame(
+                    state = state,
+                    frame = frame,
+                    metrics = metrics,
+                    parentWidthPx = parentWidthPx,
+                    hostOrigin = hostOrigin,
+                )
             }
         }
     }
@@ -516,6 +575,8 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
     state: PopupSheetState,
     frame: PopupSheetState.Frame,
     metrics: StackMetrics,
+    parentWidthPx: Float,
+    hostOrigin: Offset,
 ) {
     val scope = rememberCoroutineScope()
     val motion = remember(frame) { FrameMotion(frame, scope) }
@@ -546,13 +607,22 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
         !frame.locked && (frame.closing || (pulling && frame.offset > ArrowAfterPull))
     }
 
+    val activeSheet = ActiveSkin.sheet
+    val defaultSurface = resolvedSheetSurface()
+    val defaultRow = resolvedSheetRowSurface()
+    val sheetStroke = activeSheet?.sheet?.stroke
+    val sheetStrokeColor = activeSheet?.sheet?.strokeColor?.onChrome(
+        androidx.compose.material3.MaterialTheme.colorScheme.primary,
+        activeSheet.values,
+    ) ?: Color.White.copy(alpha = 0.16f)
+
     // the sheet's colour, stepping up to the row gray as it recedes; the fade behind its bar matches it
-    val surfaceColor: () -> Color = remember(state, frame) {
+    val surfaceColor: () -> Color = remember(state, frame, defaultSurface, defaultRow) {
         {
             val frames = state.frames
             val index = frames.indexOf(frame)
             val recede = if (index < 0) 0f else frames.depthAbove(index).coerceAtMost(1f)
-            lerp(frame.surface ?: MenuSurface, MenuRowSurface, recede)
+            lerp(frame.surface ?: defaultSurface, defaultRow, recede)
         }
     }
 
@@ -656,18 +726,33 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
     }
 
     val centred = metrics.isTablet && !metrics.floating
-    val shape = remember(centred, metrics.floating) { sheetSurfaceShape(centred, metrics.floating) }
+    val customCorner = activeSheet?.sheet?.corner
+    val shape = remember(centred, metrics.floating, customCorner) { sheetSurfaceShape(centred, metrics.floating, customCorner) }
     val minHeight = if (centred) 0.dp else with(LocalDensity.current) { frame.minHeightPx.toDp() }
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current).toFloat()
+
+    SideEffect {
+        frame.hostOrigin = hostOrigin
+        if (frame.heightPx > 0f) {
+            frame.layoutLeftPx = (parentWidthPx - frame.widthPx) / 2f
+            frame.layoutTopPx = metrics.layoutTop(frame.heightPx) - if (!centred && !metrics.floating) imeBottomPx else 0f
+        }
+    }
 
     Box(
         modifier = Modifier
             .align(if (centred || metrics.floating) Alignment.Center else Alignment.BottomCenter)
-            .then(sheetSizeModifier(centred, metrics.floating))
-            // Lifts the sheet clear of the keyboard (and shrinks its room by the same amount), for
-            // the sheets with a text field. After the size cap and before the measurement below,
-            // so what is measured - and what the stack geometry works from - is the sheet itself.
+            // Lifts the sheet clear of the keyboard before the size cap on phones so sheets with
+            // text fields get the full safe space between status bar (+ peek) and keyboard.
             .imePadding()
-            .onSizeChanged { frame.heightPx = it.height.toFloat() }
+            .then(sheetSizeModifier(centred, metrics.floating))
+            .onSizeChanged {
+                frame.widthPx = it.width.toFloat()
+                frame.heightPx = it.height.toFloat()
+                frame.layoutLeftPx = (parentWidthPx - frame.widthPx) / 2f
+                frame.layoutTopPx = (metrics.layoutTop(frame.heightPx) - if (!centred && !metrics.floating) imeBottomPx else 0f)
+                frame.hostOrigin = hostOrigin
+            }
             .graphicsLayer {
                 val frames = state.frames
                 val index = frames.indexOf(frame)
@@ -688,6 +773,7 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
                 // front reads as a separate layer against both that sheet and the dimmed app.
                 drawRect(surfaceColor())
             }
+            .then(if (sheetStroke != null) Modifier.border(sheetStroke, sheetStrokeColor, shape) else Modifier)
             // The whole sheet is a touch target, not just the parts of its content that have one -
             // otherwise a tap on an empty patch (beside a row, around the button bar) fell
             // through to the backdrop or the sheet behind and closed something.
@@ -711,6 +797,7 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
             bend = remember(bend) { { bend.value } },
             surfaceColor = surfaceColor,
             contentModifier = Modifier.nestedScroll(nestedScrollConnection),
+            bodyModifier = Modifier.onPlaced { frame.bodyCoords = it },
         )
 
         if (!isFront) {
@@ -725,24 +812,27 @@ private fun BoxWithConstraintsScope.PopupSheetFrame(
     }
 }
 
-private fun sheetSurfaceShape(isTablet: Boolean, floating: Boolean): Shape =
+private fun sheetSurfaceShape(isTablet: Boolean, floating: Boolean, customCorner: Dp? = null): Shape =
     if (floating) {
-        RoundedCornerShape(FloatingCorner)
+        RoundedCornerShape(customCorner ?: FloatingCorner)
     } else {
+        val top = customCorner ?: if (isTablet) 28.dp else 24.dp
+        val bottom = if (isTablet) (customCorner ?: 28.dp) else 0.dp
         RoundedCornerShape(
-            topStart = if (isTablet) 28.dp else 24.dp,
-            topEnd = if (isTablet) 28.dp else 24.dp,
-            bottomStart = if (isTablet) 28.dp else 0.dp,
-            bottomEnd = if (isTablet) 28.dp else 0.dp,
+            topStart = top,
+            topEnd = top,
+            bottomStart = bottom,
+            bottomEnd = bottom,
         )
     }
 
 @Composable
-private fun BoxWithConstraintsScope.sheetSizeModifier(isTablet: Boolean, floating: Boolean): Modifier =
-    if (floating) {
+private fun BoxWithConstraintsScope.sheetSizeModifier(isTablet: Boolean, floating: Boolean): Modifier {
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    return if (floating) {
         // as tall as what's in it, up to the status bar less a margin and a peek strip, never the full width
         val statusBar = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
-        val room = maxHeight - maxOf(statusBar, FloatingMargin) - FloatingMargin * 2 - PeekHeight
+        val room = maxHeight - maxOf(statusBar, FloatingMargin) - FloatingMargin * 2 - PeekHeight - imeBottom
         // centred between the status bar and the bottom margin, matching layoutTop
         Modifier
             .padding(top = maxOf(statusBar, FloatingMargin), bottom = FloatingMargin)
@@ -755,13 +845,14 @@ private fun BoxWithConstraintsScope.sheetSizeModifier(isTablet: Boolean, floatin
             .fillMaxHeight(0.84f)
     } else {
         // On short screens 86% reaches the status bar once a covered sheet rises to peek above
-        // this one; keep the whole stack, peek strip included, below it.
+        // this one; keep the whole stack, peek strip included, below it and clear of the keyboard.
         val statusBar = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
-        val belowStatusBar = maxHeight - statusBar - StatusBarGap - PeekHeight
+        val belowStatusBar = maxHeight - statusBar - StatusBarGap - PeekHeight - imeBottom
         Modifier
             .fillMaxWidth()
             .heightIn(max = minOf(maxHeight * MaxSheetHeightFraction, belowStatusBar).coerceAtLeast(0.dp))
     }
+}
 
 /** Space kept between the status bar and the highest a sheet's peek strip can reach. */
 private val StatusBarGap = 6.dp
@@ -788,9 +879,10 @@ private fun SheetBody(
     bend: () -> Float,
     surfaceColor: () -> Color,
     contentModifier: Modifier,
+    bodyModifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = bodyModifier
             .fillMaxWidth()
             .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.heightIn(min = minHeight)),
         verticalArrangement = Arrangement.SpaceBetween,
