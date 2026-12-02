@@ -95,4 +95,13 @@
     <string name="storage_import_title">Thay thế thư viện của bạn?</string>
     <string name="storage_import_message">Mọi thứ hiện có trong Mochy sẽ được thay bằng nội dung trong bản xuất, gồm thư viện, lịch sử, bài hát đã tải xuống và cài đặt. Thông tin đăng nhập của bạn giữ nguyên. Mochy khởi động lại một lần để hoàn tất.</string>
     <string name="storage_import_action">Chọn tệp .zip</string>
+    <string name="storage_legend_mochy">Mochy</string>
+    <string name="storage_legend_local_covers">Ảnh bìa bài hát trong máy</string>
+    <string name="storage_cache_mb">%1$d MB</string>
+    <string name="storage_cache_gb">%1$d GB</string>
+    <string name="storage_clear_local_covers">Xoá ảnh bìa bài hát trong máy</string>
+    <string name="storage_local_covers_detail">%1$s ảnh được lưu từ các tệp nhạc của bạn</string>
+    <string name="storage_clear_local_covers_title">Xoá ảnh bìa bài hát trong máy?</string>
+    <string name="storage_clear_local_covers_message">Các ảnh Mochy đã lưu từ tệp nhạc của bạn sẽ bị xoá. Bài hát và tệp gốc không bị ảnh hưởng. Ảnh sẽ hiện lại khi bạn phát bài đó, và Thư viện → Trong máy → Quét lại sẽ khôi phục tất cả.</string>
+    <string name="storage_clear_local_covers_action">Xoá ảnh bìa</string>
 </resources>

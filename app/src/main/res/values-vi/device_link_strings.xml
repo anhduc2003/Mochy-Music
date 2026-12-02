@@ -101,4 +101,9 @@
     <string name="link_transition_manual">Chuyển mờ</string>
     <string name="link_speed_times">%1$s×</string>
     <string name="link_video_lines">%1$dp</string>
+    <string name="devices_kind_computer">Máy tính</string>
+    <string name="devices_remote_control_computer_detail">Phát, chuyển bài và đổi cài đặt trên máy kia từ điện thoại này hoặc từ máy tính</string>
+    <string name="remote_volume_down">Giảm âm lượng</string>
+    <string name="remote_volume_up">Tăng âm lượng</string>
+    <string name="link_section_youtube">YouTube</string>
 </resources>

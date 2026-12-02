@@ -230,4 +230,22 @@
     <string name="customise_landscape_player_desc">Trình phát trông thế nào khi bạn xoay điện thoại nằm ngang</string>
     <string name="customise_landscape_full_cover">Ảnh bìa toàn phần</string>
     <string name="customise_landscape_full_cover_desc">Ảnh bìa phủ kín bên trái và hoà vào phần điều khiển. Tắt thì nó nằm như một ô vuông bo góc</string>
+    <string name="canvas_source_apple">Apple Music</string>
+    <string name="canvas_source_tidal">Tidal</string>
+    <string name="canvas_source_spotify">Spotify</string>
+    <string name="spotify_canvas">Spotify Canvas</string>
+    <string name="proxy_type_http">HTTP</string>
+    <string name="proxy_type_socks">SOCKS5</string>
+    <string name="settings_section_canvas">Canvas</string>
+    <string name="app_icon_family_mark">Mochy</string>
+    <string name="app_icon_material">Material u</string>
+    <string name="app_icon_outline_material">Material u</string>
+    <string name="app_icon_anime_material">Mochy material u</string>
+    <string name="settings_notification_lyrics">Lời bài hát trên thông báo</string>
+    <string name="settings_notification_lyrics_desc">Dòng đang hát hiện làm tiêu đề bài hát trong thông báo và trên màn hình khoá khi màn hình bật. Các ứng dụng đọc nội dung đang phát cũng thấy.</string>
+    <string name="settings_island_lyrics">Lời bài hát trên đảo</string>
+    <string name="settings_island_lyrics_desc">Dòng đang hát hiện trên đảo của HyperOS, hoặc trên thanh trạng thái ở máy khác, khi nhạc đang phát và màn hình bật.</string>
+    <string name="settings_island_lyrics_permission">Bật cập nhật trực tiếp cho Mochy để lời bài hát hiện được trên đảo</string>
+    <string name="island_lyrics_channel">Lời bài hát trên đảo</string>
+    <string name="island_lyrics_song">%1$s · %2$s</string>
 </resources>

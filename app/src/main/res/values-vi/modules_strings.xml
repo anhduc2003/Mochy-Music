@@ -193,4 +193,134 @@
     <string name="skin_bar_up_next">Tiếp theo</string>
     <string name="skin_bar_nothing_next">Chưa có gì trong hàng đợi</string>
     <string name="skin_bar_no_lyrics">Bài này không có lời</string>
+    <string name="module_adds_audio">Hiệu ứng âm thanh</string>
+    <string name="modules_beta">BẢN THỬ</string>
+    <string name="modules_effects">Mô-đun hiệu ứng âm thanh</string>
+    <string name="module_use_audio">Hiệu ứng của nó hiện trong danh sách "Thêm hiệu ứng" của bộ trộn khi đang bật. Tắt đi là chúng rời khỏi bản trộn của bạn.</string>
+    <string name="module_lyrics_shader_needs_13">Shader lời bài hát riêng của nó cần Android 13, nên máy này chỉ hiện lời tuỳ chỉnh thường.</string>
+    <string name="module_glass_needs_10">Hiệu ứng kính của nó cần Android 10 trở lên, nên máy này dùng bản thay thế.</string>
+    <string name="web_quality_hires">Độ phân giải cao</string>
+    <string name="web_mix">Dolby Atmos</string>
+    <string name="web_mix_atmos">Atmos</string>
+    <string name="module_browser_open">MỞ</string>
+    <string name="module_browser_view">XEM</string>
+    <string name="module_store_best">Chọn lọc hàng đầu</string>
+    <string name="module_updates_body">Cập nhật từng cái một, hoặc tất cả cùng lúc.</string>
+    <string name="module_updates_all">Cập nhật tất cả</string>
+    <string name="module_updates_row_done">Đã cập nhật</string>
+    <string name="module_updates_newer">Đã có bản mới hơn</string>
+    <string name="module_updates_done">Mọi mô-đun đều đã mới nhất.</string>
+    <string name="module_updates_some_failed">Một vài bản cập nhật không xong. Hãy thử từng cái một.</string>
+    <string name="module_store_categories">Danh mục</string>
+    <string name="module_store_close_search">Đóng tìm kiếm</string>
+    <string name="module_browser_get">Tải về</string>
+    <string name="settings_module_store">Cửa hàng mô-đun</string>
+    <string name="module_store_welcome_title">Chào mừng đến Cửa hàng mô-đun!</string>
+    <string name="module_store_welcome_body">Chào %1$s, chào mừng bạn! Bọn mình muốn Mochy hay hơn và dễ dùng hơn, nên đã làm một nơi để tìm mô-đun từ cộng đồng. Có một điều kiện: bạn cần ở trong Discord của bọn mình mới dùng được. Trước khi đi tiếp, hãy đọc các điều khoản bên dưới, gồm cả những gì bọn mình lấy từ tài khoản Discord của bạn.</string>
+    <string name="module_store_welcome_there">bạn</string>
+    <string name="module_store_terms_intro">Khi dùng Cửa hàng mô-đun, bạn đồng ý với những điều sau.</string>
+    <string name="module_store_next">Tiếp</string>
+    <string name="module_store_read_first">Đọc đến cuối để tiếp tục</string>
+    <string name="module_store_fork_title">Bạn đang dùng bản fork</string>
+    <string name="module_store_fork_body">Bản Mochy này không phải bản chính thức, nên Cửa hàng mô-đun từ chối nó.</string>
+    <string name="module_store_fork_users_title">Điều này nghĩa là gì với bạn</string>
+    <string name="module_store_fork_users">Bạn không mở được Cửa hàng mô-đun trong bản này. Mọi thứ khác vẫn chạy, kể cả mô-đun bạn tự thêm. Muốn dùng cửa hàng, hãy tải Mochy từ các bản phát hành chính thức.</string>
+    <string name="module_store_fork_devs_title">Bạn tự dựng Mochy của mình?</string>
+    <string name="module_store_fork_devs">Cửa hàng chỉ trả lời bản chính thức, bản mang một khoá không có trong mã công khai. Muốn bỏ nó khỏi bản fork của bạn, hãy đặt FeedUrl thành chuỗi rỗng trong modules/browser/ModuleFeed.kt: thẻ Cửa hàng mô-đun rời khỏi Cài đặt và cửa hàng tự tắt.</string>
+    <string name="module_store_fork_get">Tải Mochy chính thức</string>
+    <string name="experimental_simulate_fork_title">Giả làm bản fork</string>
+    <string name="experimental_simulate_fork_desc">Cửa hàng mô-đun coi máy này như bản fork, để bạn xem trang mà bản fork nhận được. Tắt đi để quay lại cửa hàng.</string>
+    <string name="module_store_update_title">Có bản cập nhật</string>
+    <string name="module_store_update_versions">%1$s → %2$s</string>
+    <string name="module_store_update_newer">Đã có bản mới hơn kể từ khi bạn thêm nó.</string>
+    <string name="module_store_about">Về mô-đun này</string>
+    <string name="module_store_no_about">Người làm chưa viết gì về nó.</string>
+    <string name="module_store_updated">Ngày cập nhật</string>
+    <string name="module_store_install_zip">.Zip</string>
+    <string name="module_store_install_link">Liên kết</string>
+    <string name="module_store_install_web">Web</string>
+    <string name="module_store_install_pack">Gói</string>
+    <string name="module_store_pack_title">Trong gói này</string>
+    <string name="module_store_pack_link">Thêm từ liên kết của nó</string>
+    <string name="module_store_previews">Xem trước</string>
+    <string name="module_store_preview">Ảnh xem trước của %1$s</string>
+    <string name="module_store_open_post">Mở bài đăng của nó trên Discord</string>
+    <string name="module_store_gone">Mô-đun này không còn trong cửa hàng nữa.</string>
+    <string name="module_settings_styled_by">Tạo kiểu bởi %1$s</string>
+    <string name="module_settings_open_modules">Mô-đun</string>
+    <string name="module_settings_original">Nguyên bản</string>
+    <string name="module_page_empty_songs">Chưa có bài hát</string>
+    <string name="module_page_empty_playlists">Chưa có danh sách phát</string>
+    <string name="module_page_empty_albums">Chưa có album</string>
+    <string name="module_page_empty_artists">Chưa có nghệ sĩ</string>
+    <string name="module_page_empty_speed_dial">Chưa ghim gì</string>
+    <string name="module_page_search_songs">Lọc bài hát</string>
+    <string name="module_page_search_hint">Tìm bài hát, nghệ sĩ, album</string>
+    <string name="module_page_bio_more">Đọc thêm</string>
+    <string name="module_page_bio_less">Thu gọn</string>
+    <string name="module_page_stats_songs">Bài hát</string>
+    <string name="module_page_stats_liked">Đã thích</string>
+    <string name="module_page_stats_playlists">Danh sách phát</string>
+    <string name="module_page_stats_plays">Lượt nghe</string>
+    <string name="module_page_nothing_playing">Không có gì đang phát</string>
+    <string name="module_page_about">Giới thiệu</string>
+    <string name="module_page_auto_liked">Bài hát đã thích</string>
+    <string name="module_page_auto_downloaded">Đã tải xuống</string>
+    <string name="module_page_auto_top">Top 50 của tôi</string>
+    <string name="module_page_auto_cached">Trong bộ nhớ tạm</string>
+    <string name="module_script_warn_title">Lưu ý: script của bên thứ ba</string>
+    <string name="module_script_warn_code_title">Lưu ý: mô-đun mã</string>
+    <string name="module_script_warn_body">Script chạy mã của người khác, không phải của Mochy. Hãy chắc bạn tin nơi nó đến từ trước khi thêm.</string>
+    <string name="module_script_warn_code_body">Mô-đun này mang theo mã chạy được của riêng nó (như một trình chạy script JS). Chỉ cài nếu bạn tin nơi nó đến từ.</string>
+    <string name="module_script_sandbox_title">Mochy khoá những gì</string>
+    <string name="module_script_sandbox_body">Đăng nhập YouTube, mật khẩu WebDAV và sao lưu đám mây, phiên Discord, khoá API, mạng nội bộ và các tệp riêng của ứng dụng đều được niêm phong. Bất cứ thứ gì cố lấy chúng đều bị chặn.</string>
+    <string name="module_script_risks_title">Cần nhớ</string>
+    <string name="module_script_risks_body">Một script thấy được những bài bạn tìm và phát qua nó, và có thể nói chuyện với máy chủ bên ngoài. Bạn gỡ nó bất cứ lúc nào từ trang của nó.</string>
+    <string name="module_script_files_title">Bên trong gói này</string>
+    <string name="module_script_flags_title">Những điều nên xem lại</string>
+    <string name="module_script_warn_continue">Tôi hiểu, tiếp tục</string>
+    <string name="module_script_blocked_title">Đã chặn — hay lắm</string>
+    <string name="module_script_blocked_body">Mochy dừng nó trước khi kịp chạy vì nó cố với tới dữ liệu được bảo vệ, địa chỉ mạng nội bộ hoặc phần bên trong ứng dụng.</string>
+    <string name="module_script_blocked_reasons">Những gì bị bắt</string>
+    <string name="modules_confirm_code_note">Lưu ý: mô-đun này chạy mã của riêng nó. Bạn sẽ thấy một bước kiểm tra an toàn trước khi nó được thêm.</string>
+    <string name="module_items_blocked">Đã chặn vì an toàn: thứ này cố truy cập dữ liệu riêng của Mochy hoặc địa chỉ mạng nội bộ.</string>
+    <string name="skin_surface_preview_title">PHÁT</string>
+    <string name="skin_surface_preview_sub">Mở trình phát để chạy</string>
+    <string name="skin_surface_loading">Đang khởi động…</string>
+    <string name="skin_surface_missing_asset">Không thấy tệp dữ liệu trong mô-đun này</string>
+    <string name="skin_surface_engine_missing">Khối bề mặt này cần apk mã đã ký của nó (module.apk)</string>
+    <string name="skin_surface_other_loaded">Một bộ máy bề mặt khác đang chạy. Hãy khởi động lại Mochy để đổi.</string>
+    <string name="skin_surface_error">Không khởi động được bề mặt: %1$s</string>
+    <string name="skin_surface_btn_menu">THOÁT</string>
+    <string name="skin_surface_btn_map">BĐỒ</string>
+    <string name="skin_surface_btn_run">CHẠY</string>
+    <string name="skin_surface_btn_yes">C</string>
+    <string name="skin_surface_btn_strafe_l">TB</string>
+    <string name="skin_surface_btn_strafe_r">TP</string>
+    <string name="skin_surface_btn_action">HĐ</string>
+    <string name="skin_surface_btn_use">DÙNG</string>
+    <string name="skin_surface_btn_enter">OK</string>
+    <string name="skin_surface_btn_slot">S%1$d</string>
+    <string name="skin_surface_fullscreen">Toàn màn hình</string>
+    <string name="skin_surface_fullscreen_exit">Thoát toàn màn hình</string>
+    <plurals name="module_updates_available">
+        <item quantity="one">Có %d bản cập nhật mô-đun</item>
+        <item quantity="other">Có %d bản cập nhật mô-đun</item>
+    </plurals>
+    <string-array name="module_store_terms">
+        <item>Những gì bọn mình lấy từ tài khoản Discord của bạn</item>
+        <item>Khi bạn đăng nhập, cửa hàng hỏi Discord mã người dùng, tên, ảnh đại diện, việc bạn có ở trong Mochy\'s Bar không, và bạn có những vai trò nào ở đó. Chỉ vậy thôi. Bọn mình không bao giờ thấy tin nhắn, tin riêng, bạn bè, email hay mật khẩu của bạn.</item>
+        <item>Những gì bọn mình giữ</item>
+        <item>Máy chủ của cửa hàng giữ phiên đăng nhập Discord của bạn để vài phút một lần kiểm tra bạn còn ở trong máy chủ không. Điện thoại của bạn chỉ giữ một mã phiên ngẫu nhiên. Đăng xuất ở cuối cửa hàng là vứt phiên đó đi.</item>
+        <item>Ở lại trong Mochy\'s Bar</item>
+        <item>Cửa hàng dành cho thành viên Mochy\'s Bar. Nếu bạn rời máy chủ hoặc bị mời ra, bạn mất quyền vào cửa hàng. Những mô-đun bạn đã thêm vẫn chạy.</item>
+        <item>Mô-đun cộng đồng</item>
+        <item>Mô-đun do cộng đồng làm, không phải Mochy. Chỉ thêm mô-đun bạn tin; Mochy không chịu trách nhiệm về việc mô-đun làm gì.</item>
+        <item>Mô-đun trả phí</item>
+        <item>Mô-đun trả phí do người làm bán trên Discord. Bạn tải được khi Discord báo bạn có quyền dùng nó.</item>
+        <item>Chỉ bản chính thức</item>
+        <item>Cửa hàng chỉ chạy trong bản Mochy chính thức. Bản fork và bản bị sửa không dùng được.</item>
+        <item>Thay đổi</item>
+        <item>Các điều khoản này có thể thay đổi. Nếu có, bọn mình sẽ hỏi lại bạn trước lần ghé sau.</item>
+    </string-array>
 </resources>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profiles_whos_listening">Ai đang nghe?</string>
+    <string name="profiles_or">hoặc</string>
+    <string name="profiles_create_new">Tạo hồ sơ mới</string>
+    <string name="profiles_unnamed">Chưa có tên</string>
+    <string name="profiles_locked_cd">Có mã khoá</string>
+    <string name="profiles_enter_passcode">Nhập mã khoá</string>
+    <string name="profiles_wait">Thử quá nhiều lần. Hãy thử lại sau %1$s.</string>
+    <string name="profiles_forgot">Quên mã khoá?</string>
+    <string name="profiles_answer_hint">Câu trả lời của bạn</string>
+    <string name="profiles_answer_wrong">Câu trả lời không khớp.</string>
+    <string name="profiles_answer_wait">Thử quá nhiều lần. Đợi một chút rồi thử lại.</string>
+    <string name="profiles_continue">Tiếp tục</string>
+    <string name="profiles_passcode_removed">Đã gỡ mã khoá. Bạn có thể đặt mã mới trong Sửa hồ sơ.</string>
+    <string name="profiles_create_title">Tạo hồ sơ mới</string>
+    <string name="profiles_username">Tên</string>
+    <string name="profiles_username_hint">Bạn muốn được gọi là gì?</string>
+    <string name="profiles_passcode">Mã khoá</string>
+    <string name="profiles_passcode_optional">Không bắt buộc, 6 chữ số. Để trống nếu không cần.</string>
+    <string name="profiles_create_button">Tạo hồ sơ</string>
+    <string name="profiles_sheet_title">Hồ sơ</string>
+    <string name="profiles_edit_cd">Sửa hồ sơ</string>
+    <string name="profiles_delete_cd">Xoá hồ sơ</string>
+    <string name="profiles_export_cd">Xuất hồ sơ</string>
+    <string name="profiles_exported">Đã xuất hồ sơ</string>
+    <string name="profiles_cancel">Huỷ</string>
+    <string name="profiles_delete_title">Xoá %1$s?</string>
+    <string name="profiles_delete_body">Thư viện, lịch sử, cài đặt, tài khoản đăng nhập và bản tải về của hồ sơ này sẽ bị xoá khỏi điện thoại. Không thể hoàn tác.</string>
+    <string name="profiles_delete_last_body">Đây là hồ sơ cuối cùng. Mọi thứ sẽ bị xoá và Mochy bắt đầu lại từ phần cài đặt. Không thể hoàn tác.</string>
+    <string name="profiles_delete_passcode">Nhập mã khoá của hồ sơ để xoá</string>
+    <string name="profiles_delete_confirm">Xoá</string>
+    <string name="profiles_set_passcode">Đặt mã khoá</string>
+    <string name="profiles_change_passcode">Đổi mã khoá</string>
+    <string name="profiles_remove_passcode">Gỡ mã khoá</string>
+    <string name="profiles_add_backup_question">Thêm câu hỏi dự phòng</string>
+    <string name="profiles_change_backup_question">Đổi câu hỏi dự phòng</string>
+    <string name="profiles_passcode_current">Nhập mã khoá hiện tại</string>
+    <string name="profiles_passcode_new">Chọn mã khoá 6 chữ số</string>
+    <string name="profiles_passcode_repeat">Nhập lại lần nữa</string>
+    <string name="profiles_passcode_mismatch">Hai mã không khớp. Thử lại.</string>
+    <string name="profiles_passcode_saved">Đã lưu mã khoá</string>
+    <string name="profiles_passcode_removed_plain">Đã gỡ mã khoá</string>
+    <string name="profiles_backup_title">Câu hỏi dự phòng</string>
+    <string name="profiles_backup_body">Nếu quên mã khoá, trả lời đúng câu hỏi này bạn sẽ vào lại được.</string>
+    <string name="profiles_backup_question_hint">Một câu hỏi mà chỉ bạn biết đáp án</string>
+    <string name="profiles_backup_saved">Đã lưu câu hỏi dự phòng</string>
+    <string name="profiles_save">Lưu</string>
+    <plurals name="profiles_wrong_passcode">
+        <item quantity="other">Không phải rồi. Còn %1$d lần thử trước khi phải chờ một chút.</item>
+    </plurals>
+    <plurals name="profiles_seconds">
+        <item quantity="one">%1$d giây</item>
+        <item quantity="other">%1$d giây</item>
+    </plurals>
+</resources>

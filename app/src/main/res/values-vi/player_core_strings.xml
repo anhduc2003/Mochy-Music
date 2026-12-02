@@ -256,4 +256,8 @@
     <string name="pc_stat_dev_usb">USB DAC</string>
     <string name="pc_stat_crossmix">CrossMix</string>
     <string name="pc_stat_crossfade">Chuyển mờ</string>
+    <string name="pc_button_m3_expressive">Material 3 Expressive</string>
+    <string name="pc_button_m3_tonal">Material 3 tonal</string>
+    <string name="pc_seek_m3_expressive_1">Material 3 Expressive 1</string>
+    <string name="pc_lyrics_submitted_by">Người gửi</string>
 </resources>

@@ -98,4 +98,11 @@
     <string name="search_category_video">Video</string>
     <string name="search_category_album">Album</string>
     <string name="album_explicit_tag">Nhạy cảm</string>
+    <string name="about_mochy_music_version">Mochy Music | %1$s</string>
+    <string name="about_license_offline_title">GNU General Public License v3.0</string>
+    <string name="about_license_offline_subtitle">Đọc toàn bộ giấy phép GPL-3.0 khi không có mạng</string>
+    <string name="about_license_loading">Đang tải nội dung giấy phép…</string>
+    <string name="about_license_open_online">Xem trên GitHub →</string>
+    <string name="about_license_failed">Không đọc được tệp giấy phép đi kèm.</string>
+    <string name="donate_thank_you_title">Arigatou! :3</string>
 </resources>

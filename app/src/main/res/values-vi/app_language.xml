@@ -60,4 +60,10 @@
     <string name="search_top_result">Kết quả hàng đầu</string>
     <string name="search_offline_no_matches">Chế độ ngoại tuyến: không có gì trong thư viện khớp</string>
     <string name="settings_audio_lab_category">Phòng thử nghiệm âm thanh</string>
+    <string name="settings_lyrics_order_override">Ghi đè thứ tự sắp lời bài hát</string>
+    <string name="settings_lyrics_order_override_desc">Lời bài hát nhiều tính năng hơn sẽ thắng, như hát đôi và khớp từng từ</string>
+    <string name="settings_lyrics_order_override_on">Đang dùng thứ tự của bạn, %1$s trước</string>
+    <string name="settings_lyrics_order_override_detail">Mochy tìm lời bài hát theo ngôn ngữ của bài, rồi chọn bản nhiều tính năng nhất: hát đôi trước, rồi khớp từng từ, rồi giọng bè. Bật mục này để dùng thứ tự nhà cung cấp của riêng bạn. Lời sai ngôn ngữ hoặc không khớp từ vẫn bị loại. Bài đã có lời sẽ giữ nguyên cho đến khi bạn tải lại.</string>
+    <string name="lyrics_sort_title">Sắp thứ tự nhà cung cấp</string>
+    <string name="lyrics_sort_done">xong</string>
 </resources>

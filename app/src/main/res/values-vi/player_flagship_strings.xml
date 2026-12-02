@@ -20,4 +20,6 @@
     <string name="flagship_layout_queue_repeat">Có hàng đợi và lặp lại</string>
     <string name="flagship_layout_queue_repeat_caption">Hàng đợi và lặp lại ở ngoài, nút phát ở giữa vòng tròn</string>
     <string name="flagship_repeat">Lặp lại</string>
+    <string name="flagship_output_bluetooth">Bluetooth</string>
+    <string name="flagship_output_hdmi">HDMI</string>
 </resources>

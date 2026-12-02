@@ -74,4 +74,14 @@
     <string name="eqx_back">Phòng thử nghiệm âm thanh</string>
     <string name="eqx_preamp">Tiền khuếch đại</string>
     <string name="eqx_bass">Âm trầm</string>
+    <string name="eqx_tab_autoeq">AutoEQ</string>
+    <string name="eqx_preset_acoustic">Acoustic</string>
+    <string name="eqx_preset_dance">Dance</string>
+    <string name="eqx_preset_hiphop">Hip-Hop</string>
+    <string name="eqx_preset_jazz">Jazz</string>
+    <string name="eqx_preset_lounge">Lounge</string>
+    <string name="eqx_preset_piano">Piano</string>
+    <string name="eqx_preset_pop">Pop</string>
+    <string name="eqx_preset_rnb">R&amp;B</string>
+    <string name="eqx_preset_rock">Rock</string>
 </resources>

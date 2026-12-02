@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terms_of_use_title">Điều khoản sử dụng</string>
+    <string name="terms_of_use_body">Mochy là ứng dụng miễn phí, mã nguồn mở do cộng đồng làm, nên ai cũng có thể đọc mã, xem cách hoạt động và góp ý thay đổi. Đây là ứng dụng bên thứ ba, nghĩa là nó không do dịch vụ nhạc, hãng đĩa hay nghệ sĩ nào có nội dung trong app tạo ra, liên kết hay bảo trợ. Mochy không lưu trữ, không sở hữu nhạc, video, lời bài hát hay ảnh bìa nào. Mọi thứ bạn phát đều đến từ dịch vụ bên ngoài và chủ sở hữu của họ giữ mọi quyền. Bạn tự chịu trách nhiệm về cách mình dùng Mochy, nên hãy tuân theo pháp luật nơi bạn sống và quy định của dịch vụ bạn kết nối. Mô-đun do người khác làm, không phải chúng tôi, nên chỉ thêm những mô-đun bạn tin tưởng vì chúng có thể thay đổi cách ứng dụng hoạt động. Mochy được cung cấp nguyên trạng, không kèm cam kết nào. Mọi thứ có thể hỏng, dịch vụ có thể thay đổi, và chúng tôi không chịu trách nhiệm cho mất mát hay rắc rối nào khi dùng ứng dụng. Thư viện, cài đặt và lịch sử của bạn nằm trên điện thoại, chúng tôi không bán dữ liệu hay theo dõi bạn nghe gì. Điều khoản này có thể thay đổi khi Mochy phát triển, và nếu có, chúng tôi sẽ cho bạn xem lại. Dùng Mochy nghĩa là bạn đồng ý với tất cả những điều trên.</string>
+    <string name="terms_of_use_accept">Tôi hiểu</string>
+</resources>

@@ -187,4 +187,19 @@
     <string name="discord_canvas_stage_encode">Đang dựng GIF</string>
     <string name="discord_canvas_stage_upload">Đang tải lên</string>
     <string name="discord_ph_album">Album</string>
+    <string name="experimental_rewarp_title">Rewrap</string>
+    <string name="experimental_rewarp_desc">Xem trước câu chuyện nghe nhạc trong năm của bạn</string>
+    <string name="experimental_rewarp_detail">Mở năm âm nhạc của bạn thành một câu chuyện: số phút, nghệ sĩ, bài hát, album và thể loại hay nhất, nối liền từ trang này sang trang khác</string>
+    <string name="experimental_cipher_title">Cipher</string>
+    <string name="cipher_settings_title">Cipher</string>
+    <string name="dev_spaces_back_label">Dev Spaces</string>
+    <string name="discord_settings_title">Discord</string>
+    <string name="discord_image_spotify_canvas">Spotify Canvas</string>
+    <string name="discord_image_apple_cover">Ảnh bìa động Apple Music</string>
+    <string name="discord_image_canvas_or_apple">Spotify Canvas hoặc ảnh bìa động Apple Music</string>
+    <string name="discord_target_youtube_music">YouTube Music</string>
+    <string name="discord_target_spotify">Spotify</string>
+    <string name="discord_target_apple_music">Apple Music</string>
+    <string name="discord_target_tidal">Tidal</string>
+    <string name="discord_ph_app">Mochy</string>
 </resources>

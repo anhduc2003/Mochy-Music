@@ -31,4 +31,11 @@
     <string name="lab_quality_youtube">YouTube · %1$s</string>
     <string name="lab_effect_mono">Mono</string>
     <string name="lab_effect_stage">3D Sims</string>
+    <string name="preset_sheet_new">Mẫu mới</string>
+    <string name="preset_sheet_edit">Sửa mẫu</string>
+    <string name="preset_sheet_name">Tên mẫu</string>
+    <string name="preset_sheet_ok">OK</string>
+    <string name="preset_sheet_taken">Bạn đã có mẫu trùng tên này</string>
+    <string name="preset_sheet_delete">Xoá mẫu</string>
+    <string name="preset_delete_body">Mẫu sẽ mất hẳn, nhưng âm thanh bạn đang nghe vẫn giữ nguyên.</string>
 </resources>

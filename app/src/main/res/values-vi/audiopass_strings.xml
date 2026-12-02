@@ -107,4 +107,19 @@
     <string name="audiopass_stat_skip_no_dac">Không tìm thấy DAC cho chế độ này. Hãy cắm vào hoặc chọn chế độ khác</string>
     <string name="audiopass_stat_song_rate">Tần số của bài: âm thanh vẫn qua bộ trộn của Android</string>
     <string name="audiopass_stat_unknown">Đang bật, nhưng bài này phát theo cách thường</string>
+    <string name="audiopass_hub_title">Audio Pass</string>
+    <string name="audiopass_joined">%1$s · %2$s</string>
+    <string name="audiopass_status_bluetooth">Bluetooth</string>
+    <string name="audiopass_kind_usb">USB DAC</string>
+    <string name="audiopass_info_dac">DAC</string>
+    <string name="audiopass_info_id">ID</string>
+    <string name="audiopass_value_uac">UAC %1$d</string>
+    <string name="audiopass_value_khz">%1$s kHz</string>
+    <string name="audiopass_value_kbps">%1$d kbps</string>
+    <string name="audiopass_value_le_audio">LE Audio</string>
+    <string name="audiopass_usb_driver">Trình điều khiển USB</string>
+    <string name="audiopass_usb_driver_mochy">Của riêng Mochy</string>
+    <string name="audiopass_usb_driver_libusb">libusb</string>
+    <string name="audiopass_usb_driver_desc">Bản của riêng Mochy nói chuyện trực tiếp với DAC. libusb là thư viện mã nguồn mở mà nhiều ứng dụng nghe nhạc qua USB dùng; hãy thử nếu DAC bị lách tách, im lặng hoặc không khởi động được, rồi đổi lại nếu không khá hơn.</string>
+    <string name="audiopass_value_db">%1$s dB</string>
 </resources>

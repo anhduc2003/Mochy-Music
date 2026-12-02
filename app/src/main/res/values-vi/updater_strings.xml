@@ -100,4 +100,7 @@
     <string name="update_apk_older">Bản này cũ hơn (version code %1$d) so với bản đang cài (%2$d) nên Android sẽ từ chối.</string>
     <string name="update_apk_other_key">APK này được ký bằng khoá khác với bản đang cài, nên Android không thể cài đè lên Mochy. Chỉ bản build từ cùng nguồn mới cài đè được: hãy dùng bản đó, hoặc xuất bản sao lưu rồi gỡ ứng dụng trước.</string>
     <string name="update_install_title">Chưa cài được bản cập nhật</string>
+    <string name="mochy_music_title">mochy MUSIC</string>
+    <string name="developer_name">mochyDH P ASHOKAN</string>
+    <string name="collaborator_tboyke">T-Boyke</string>
 </resources>

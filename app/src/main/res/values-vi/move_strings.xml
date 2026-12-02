@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="move_title">Chuyển sang phiên bản %1$d</string>
+    <string name="move_intro_byos">Đã có phiên bản mới, và Mochy giờ theo mô hình BYOS (Bring Your Own Source — tự mang nguồn của bạn).</string>
+    <string name="move_intro_keep">Ứng dụng vẫn như cũ, và nếu bản mới có vấn đề gì thì bạn vẫn dùng được bản này.</string>
+    <string name="move_intro_alongside">Phiên bản %1$d cài song song với ứng dụng này, nên bạn chuyển sang lúc nào cũng được.</string>
+    <string name="move_what_changes">Điều gì xảy ra khi bạn chuyển sang phiên bản %1$d?</string>
+    <string name="move_change_fresh">1. Bạn bắt đầu lại từ đầu. Vì vậy hãy sao lưu ở đây trước rồi mang dữ liệu sang.</string>
+    <string name="move_change_sources">2. Nguồn giờ tách riêng khỏi ứng dụng.</string>
+    <string name="move_step_export">Sao lưu mọi thứ ở đây: thư viện, lịch sử nghe, bản tổng kết, danh sách phát, cài đặt và mô-đun. Tài khoản đăng nhập không đi theo, bạn sẽ đăng nhập lại, và các mô-đun mã phải thêm lại.</string>
+    <string name="move_step_app">Tải và cài phiên bản %1$d. Nó nằm cạnh ứng dụng này, và một bản cũng được lưu vào thư mục Tải về.</string>
+    <string name="move_step_import">Mở phiên bản %1$d, chọn "Mình đã dùng Mochy rồi", rồi chọn "Nhập từ máy" và chọn tệp .zip bạn đã sao lưu, thế là xong!</string>
+    <string name="move_export_working">Đang sao lưu…</string>
+    <string name="move_export_working_percent">Đang sao lưu… %1$d%%</string>
+    <string name="move_export_done">Đã sao lưu! Hãy giữ tệp .zip đó cho đến khi Mochy mới nhập xong.</string>
+    <string name="move_export_first">Hãy sao lưu thư viện trước (bước 1) để không bỏ sót gì.</string>
+    <string name="move_app_installed">Mochy mới đã được cài.</string>
+    <string name="move_app_looking">Đang tìm Mochy mới…</string>
+    <string name="move_app_downloading_percent">Đang tải Mochy mới… %1$d%%</string>
+    <string name="move_app_ready">Mochy mới đã sẵn sàng. Mở nó và chọn tệp .zip bạn đã sao lưu.</string>
+    <string name="move_app_not_out">Mochy mới chưa ra mắt. Hãy quay lại sau!</string>
+    <string name="move_app_no_apk">Bản phát hành Mochy mới này chưa đính kèm ứng dụng. Hãy quay lại sau!</string>
+    <string name="move_app_download_failed">Không tải được Mochy mới. Kiểm tra kết nối rồi thử lại.</string>
+    <string name="move_app_allow_installs">Hãy cho phép "Cài ứng dụng không rõ nguồn gốc" với Mochy, rồi bấm nút lần nữa.</string>
+    <string name="move_remind_week">Nhắc tôi sau 1 tuần</string>
+    <string name="move_version_row">Chuyển sang phiên bản %1$d</string>
+</resources>

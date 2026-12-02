@@ -142,4 +142,5 @@
     <string name="tv_controlled_from">Điều khiển từ %1$s</string>
     <string name="tv_lyrics_provider">Nguồn lời bài hát</string>
     <string name="tv_go_to_playlists">Tới danh sách phát</string>
+    <string name="tv_hii">hii!</string>
 </resources>
