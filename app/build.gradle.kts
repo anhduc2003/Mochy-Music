@@ -30,8 +30,8 @@ extensions.configure<ApplicationExtension> {
         targetSdk = 37
         // the fork follows upstream's number, and keeps its own build count and code so an
         // update still installs over what people already have
-        versionCode = 98
-        versionName = "8.4.7 build#1303"
+        versionCode = 99
+        versionName = "8.5.2 build#1304"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -385,10 +385,10 @@ extensions.configure<ApplicationExtension> {
             )
         }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            excludes += "META-INF/NOTICE.md"
+            merges += "/META-INF/{AL2.0,LGPL2.1}"
+            merges += "META-INF/NOTICE.md"
+            merges += "META-INF/LICENSE.md"
             excludes += "META-INF/CONTRIBUTORS.md"
-            excludes += "META-INF/LICENSE.md"
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/io.netty.versions.properties"
             excludes += "META-INF/*.version"

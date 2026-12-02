@@ -5,7 +5,6 @@ package com.mochyy.mochymusic.importer.transfer
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import com.mochyy.mochymusic.MainActivity
@@ -14,7 +13,9 @@ import com.mochyy.mochymusic.markOnboardedOnThisInstall
 import com.mochyy.mochymusic.playback.MusicService
 import com.mochyy.mochymusic.playback.StoragePlaces
 import com.mochyy.mochymusic.playback.StoredKind
+import com.mochyy.mochymusic.utils.AppIcons
 import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.isMainProcess
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.io.File
@@ -151,19 +152,24 @@ object TransferRestore {
     // merged into what's there, so anything set during onboarding that the old app never had stays
     private fun restorePrefs(context: Context, folder: File) {
         for (file in folder.listFiles().orEmpty()) {
-            val fileName = TransferArchive.PrefsToCarry[file.name.removeSuffix(".json")] ?: continue
+            val logicalName = file.name.removeSuffix(".json")
+            val fileName = TransferArchive.PrefsToCarry[logicalName] ?: continue
+            val json = JSONObject(file.readText())
+            keysLeftBehind(logicalName, json).forEach { json.remove(it) }
             val editor = context.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit()
-            TransferArchive.jsonIntoSharedPreferences(JSONObject(file.readText()), editor)
+            TransferArchive.jsonIntoSharedPreferences(json, editor)
             editor.commit()
+            // the launcher icon is a switched-on alias, not just the saved pick, so flip it to match
+            if (logicalName == "app_icon") runCatching { AppIcons.apply(context, AppIcons.current(context)) }
         }
     }
 
-    private fun isMainProcess(context: Context): Boolean {
-        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Application.getProcessName()
-        } else {
-            runCatching { File("/proc/self/cmdline").readText().substringBefore('\u0000').trim() }.getOrNull()
+    // an archive never registers code modules or pre-approves a script warning here, and the old install's update check state means nothing to this one
+    private fun keysLeftBehind(logicalName: String, json: JSONObject): List<String> = json.keys().asSequence().filter { key ->
+        when (logicalName) {
+            "source_modules" -> key == "code_modules" || key.startsWith("script_warn_ack_")
+            "updates" -> key == "update_available" || key == "last_checked_time"
+            else -> false
         }
-        return name.isNullOrEmpty() || name == context.packageName
-    }
+    }.toList()
 }

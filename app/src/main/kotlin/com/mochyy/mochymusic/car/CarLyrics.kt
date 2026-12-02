@@ -9,6 +9,7 @@ import androidx.lifecycle.Observer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.mochyy.mochymusic.constants.CarLyricsKey
+import com.mochyy.mochymusic.constants.NotificationLyricsKey
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-// lyrics on android auto's own player: while a car is connected the song and its artist share the title and the line being sung takes the artist's place
+// lyrics on android auto's own player: while a car is connected the song and its artist share the title and the line being sung takes the artist's place; with lyrics in the notification on, the line is the title instead while the screen is on
 @UnstableApi
 class CarLyrics(
     private val context: Context,
@@ -33,7 +34,10 @@ class CarLyrics(
     private val player: () -> Player,
     private var overlay: CarLyricsPlayer,
     private val scope: CoroutineScope,
+    private val screenOn: StateFlow<Boolean>,
 ) {
+    private enum class Mode { Car, Notification }
+
     private val automotive = context.packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
     private val connection = CarConnection(context)
     private val inCar = MutableStateFlow(automotive)
@@ -43,7 +47,11 @@ class CarLyrics(
     private var job: Job? = null
     private var shown: CarLyricsPlayer.Overlay? = null
 
-    // whether the car is the one writing the card right now, so the phone's own lyrics stand down instead of trading lines with it
+    @Volatile
+    var isActive: Boolean = false
+        private set
+
+    // the same thing as a flow: the phone's own card lyrics stand down while the car is the one writing the card
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
 
@@ -52,21 +60,31 @@ class CarLyrics(
         if (job != null) return
         connection.type.observeForever(onConnection)
         job = scope.launch {
-            val wanted = context.dataStore.data.map { it[CarLyricsKey] ?: true }.distinctUntilChanged()
-            combine(inCar, wanted) { car, on -> car && on }
+            val carWanted = context.dataStore.data.map { it[CarLyricsKey] ?: true }.distinctUntilChanged()
+            val notificationWanted = context.dataStore.data.map { it[NotificationLyricsKey] ?: false }.distinctUntilChanged()
+            combine(inCar, carWanted, notificationWanted, screenOn) { car, carOn, notificationOn, screen ->
+                when {
+                    car && carOn -> Mode.Car
+                    // nobody sees the notification with the screen off, so the lines rest and the song's title comes back until it's on again
+                    notificationOn && screen -> Mode.Notification
+                    else -> null
+                }
+            }
                 .distinctUntilChanged()
-                .collectLatest { on ->
-                    _active.value = on
-                    if (on) follow() else show(null)
+                .collectLatest { mode ->
+                    isActive = mode != null
+                    _active.value = isActive
+                    if (mode != null) follow(mode) else show(null)
                 }
         }
     }
 
     fun stop() {
+        isActive = false
+        _active.value = false
         connection.type.removeObserver(onConnection)
         job?.cancel()
         job = null
-        _active.value = false
         show(null)
     }
 
@@ -82,11 +100,11 @@ class CarLyrics(
     }
 
     // follows each song for as long as lyrics are wanted, and hands the song's own title back the moment they aren't
-    private suspend fun follow() {
+    private suspend fun follow(mode: Mode) {
         try {
             playing.distinctUntilChangedBy { it?.id }.collectLatest { song ->
                 show(null)
-                if (song != null) sing(song)
+                if (song != null) sing(song, mode)
             }
         } finally {
             show(null)
@@ -94,7 +112,7 @@ class CarLyrics(
     }
 
     // only a new line is sent, a plain text change the car shows at once without any picture going over
-    private suspend fun sing(song: MediaMetadata) {
+    private suspend fun sing(song: MediaMetadata, mode: Mode) {
         val lyrics = source.load(song)?.takeIf { it.synced } ?: return
         val title = listOf(song.title, song.artists.joinToString { it.name }).filter { it.isNotBlank() }.joinToString(" — ")
         var shownLine = Int.MIN_VALUE
@@ -110,7 +128,7 @@ class CarLyrics(
                 if (shownLine != Int.MIN_VALUE) show(null)
                 shownLine = Int.MIN_VALUE
             } else if (index != shownLine) {
-                show(CarLyricsPlayer.Overlay(song.id, line.text.trim(), title))
+                show(CarLyricsPlayer.Overlay(song.id, title, line.text.trim(), lineAsTitle = mode == Mode.Notification))
                 shownLine = index
             }
             delay(if (current.isPlaying) PlayingTickMs else PausedTickMs)

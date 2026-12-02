@@ -39,6 +39,8 @@
 > [!WARNING]
 > Ứng dụng vẫn đang trong giai đoạn beta! Hãy chờ đón vài lỗi nhé! Báo lỗi cho mình cũng sẽ rất hữu ích!!!
 
+**Tài liệu đầy đủ:** [mochy.fun/wiki](https://mochy.fun/wiki/).
+
 ---
 
 ## Cài đặt như thế nào? :3
@@ -46,15 +48,21 @@
 1. Trên điện thoại, mở [bản phát hành mới nhất](https://github.com/anhduc2003/Mochy-Music/releases/latest).
 2. Tải tệp `.apk` phù hợp với điện thoại của bạn. Nếu không chắc, hãy chọn **arm64** — gần như mọi điện thoại trong 8 năm trở lại đây đều dùng được. Bản **universal** chạy được ở mọi nơi nhưng dung lượng lớn hơn.
 3. Mở tệp vừa tải. Android sẽ hỏi bạn có cho phép cài đặt từ trình duyệt hoặc trình quản lý tệp hay không, hãy đồng ý (sau đó bạn có thể tắt lại).
-4. Mở Mochy. Xong. Không cần tài khoản để bắt đầu nghe nhạc.
+4. Mở Mochy. Ứng dụng sẽ dẫn bạn qua phần đặt tên, nhập dữ liệu (có thể bỏ qua) và kiểm tra độ mờ. Không cần tài khoản để bắt đầu nghe nhạc.
 
-Cập nhật cũng làm tương tự: cài bản apk mới đè lên bản cũ, thư viện nhạc của bạn vẫn được giữ nguyên.
+Cập nhật cũng làm tương tự: cài bản apk mới đè lên bản cũ, thư viện nhạc của bạn vẫn được giữ nguyên. Mochy cũng sẽ báo trong ứng dụng khi có bản mới.
+
+| Bản build | Dùng khi |
+|---|---|
+| **arm64** | Hầu hết điện thoại. Chọn bản này. |
+| **Universal** | Bạn không chắc, hoặc dùng trình giả lập. Dung lượng lớn hơn. |
+| **F-Droid** | Bạn không muốn quyền tự cập nhật và không dùng Play Services. |
 
 > [!TIP]
 > Chỉ tải Mochy từ trang phát hành của repo này. Một liên kết mediafire hay telegram ngẫu nhiên có thể là ứng dụng đã bị chỉnh sửa, khi đó thông tin đăng nhập của bạn sẽ không còn an toàn — hãy tránh xa những nguồn đó.
 
 > [!BTW]
-> Bọn mình hỗ trợ Android 7 một cách không chính thức.
+> Bọn mình hỗ trợ Android 8.0 trở lên, còn Android 7 vẫn chạy được nhưng không chính thức.
 
 ---
 
@@ -86,31 +94,31 @@ Cập nhật cũng làm tương tự: cài bản apk mới đè lên bản cũ, 
 
 **Hỏi — Làm ơn thêm liquid glass**
 
-Đáp — Không, và không phải bây giờ. Có thể trong tương lai sẽ có dưới dạng module do ai đó tạo.
+Đáp — Không có sẵn trong ứng dụng, nhưng có thể làm được dưới dạng module. Xem [ví dụ Liquid Glass](https://mochy.fun/wiki/#modules-interface-example).
 
 **Hỏi — Phát trực tuyến Monochrome/flac không hoạt động**
 
 Đáp — Máy chủ của họ đang sập, đó là phía họ chứ không phải bên mình. Hãy dùng nguồn khác đang có sẵn, hoặc tham gia Discord của bọn mình.
 
+**Hỏi — Ứng dụng lag quá, làm sao khắc phục?**
+
+Đáp — Tắt hiệu ứng làm mờ (blur), hoặc để mức thấp, sẽ giúp ích rất nhiều.
+
 **Hỏi — Hoạt ảnh chậm quá, có thể làm nhanh hơn không?**
 
 Đáp — Bạn có thể tăng tốc trong trang tùy chỉnh.
+
+**Hỏi — Có thể giảm khoảng cách cho trình phát không?**
+
+Đáp — Bạn có thể tự tùy chỉnh.
 
 **Hỏi — Có ứng dụng chính thức cho máy tính không?**
 
 Đáp — Để sau.
 
-**Hỏi — Ứng dụng lag quá, làm sao khắc phục?**
-
-Đáp — Tắt hiệu ứng làm mờ (blur) sẽ giúp ích.
-
 **Hỏi — Mình có thể đóng góp được không?**
 
-Đáp — Tất nhiên rồi.
-
-**Hỏi — Có thể giảm khoảng cách cho trình phát không?**
-
-Đáp — Bạn có thể tự tùy chỉnh.
+Đáp — Tất nhiên rồi! Xem mục [Đóng góp](#đóng-góp).
 
 **Hỏi — Mình ghét ứng dụng này, mình không muốn dùng nó**
 
@@ -120,7 +128,7 @@ Cập nhật cũng làm tương tự: cài bản apk mới đè lên bản cũ, 
 
 ## Tự build ứng dụng
 
-Bạn chỉ cần phần này nếu muốn thay đổi mã nguồn. Nếu chỉ muốn dùng ứng dụng, hãy làm theo các bước cài đặt ở trên.
+Bạn chỉ cần phần này nếu muốn thay đổi mã nguồn. Nếu chỉ muốn dùng ứng dụng, hãy làm theo các bước cài đặt ở trên. Bản hướng dẫn chi tiết hơn nằm trong [wiki](https://mochy.fun/wiki/#build).
 
 ### Bạn cần gì
 - Một máy Mac, Linux hoặc Windows có màn hình
@@ -154,9 +162,10 @@ Các tùy chọn hữu ích (xem `./build.sh --help` để biết đầy đủ):
 | `./build.sh --debug -i` | build bản debug, cài và mở trên điện thoại |
 | `./build.sh --release -cc` | build bản release cho arm64 và universal |
 | `./build.sh -fd --release` | bản F-Droid, không có quyền tự cập nhật |
+| `./build.sh -n 4 --release -cc` | build bản nightly (`<version>.4`) |
 | `./build.sh -k` | dừng các tiến trình Gradle bị treo |
 
-Hãy dùng **debug** trong lúc đang thử nghiệm, vì nó build nhanh hơn rất nhiều. Bản debug được cài song song với ứng dụng thật (với gói `com.mochyy.mochymusic.debug`), nên không ảnh hưởng đến bản cài bình thường của bạn — nhưng chạy cũng chậm hơn một chút.
+Hãy dùng **debug** trong lúc đang thử nghiệm, vì nó build nhanh hơn rất nhiều. Bản debug được cài song song với ứng dụng thật (với gói `com.mochyy.mochymusic.debug`), nên không ảnh hưởng đến bản cài bình thường của bạn — nhưng chạy cũng chậm hơn một chút. Muốn đánh giá độ mượt thì hãy xem bản release.
 
 ### Khóa API tùy chọn
 Mochy vẫn build bình thường khi thiếu những khóa này, chỉ tính năng tương ứng bị tắt. Đặt chúng trong `local.properties` (tệp này không bao giờ được commit):
@@ -169,24 +178,34 @@ DISCORD_CLIENT_ID=...
 
 Không bao giờ commit khóa của bạn. Libre.fm hoạt động mà không cần khóa nào.
 
+### Kiểm tra thay đổi của bạn
+
+```bash
+./gradlew :app:compileArm64FossDebugKotlin   # có biên dịch được không?
+./gradlew testDebugUnitTest                  # unit test
+```
+
 ### Nếu build thất bại
 - Lỗi `Unresolved reference` hoặc lỗi Hilt vô lý: xóa các thư mục `build/` và `.gradle/` rồi build lại.
 - Gradle bị treo hoặc hành vi lạ: chạy `./build.sh -k`, sau đó thử lại.
 - Sai phiên bản Java: đảm bảo Gradle dùng JDK 21 (Android Studio → Settings → Build Tools → Gradle → Gradle JDK).
 - Vẫn không được? Mở một [issue](https://github.com/anhduc2003/Mochy-Music/issues) kèm nội dung lỗi.
 
-Muốn gửi bản sửa lỗi? Hãy đọc [CONTRIBUTING](.github/CONTRIBUTING.md) trước.
-
 ---
 
-## Build module như thế nào?
-Mình đang làm, chờ chút nhé.
+## Đóng góp
 
----
+Muốn gửi bản sửa lỗi? Hãy đọc [CONTRIBUTING](.github/CONTRIBUTING.md) trước. Bản ngắn gọn:
 
-## Muốn giúp đỡ? Muốn báo lỗi? Hãy báo trong phần issues!
+1. Fork repo, tạo một nhánh ngắn, mỗi pull request chỉ một bản sửa hoặc một tính năng.
+2. Viết theo đúng phong cách đoạn mã xung quanh, và nhớ chặn các API Android mới bằng `SDK_INT` (Mochy hỗ trợ Android 8+).
+3. Đừng đánh đổi tính năng hay hiệu ứng lấy tốc độ. Với thay đổi giao diện, hãy kèm ảnh chụp trước/sau.
+4. Chạy thử trên máy thật rồi mới mở pull request.
 
-Hoặc đọc tệp CONTRIBUTING ở đó.
+> [!NOTE]
+> Mã do AI viết thì được, nhưng mã AI viết mà không ai đọc thì không. Hãy đọc, chạy và hiểu nó trước khi gửi.
+
+Gặp lỗi? Báo trong phần [issues](https://github.com/anhduc2003/Mochy-Music/issues) kèm phiên bản Mochy, phiên bản Android, tên máy và chuyện gì đã xảy ra. Log (`adb logcat`) và ảnh chụp màn hình giúp rất nhiều.
 
 ---
 

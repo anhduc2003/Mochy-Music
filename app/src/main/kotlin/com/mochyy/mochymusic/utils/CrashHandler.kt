@@ -3,8 +3,10 @@
 package com.mochyy.mochymusic.utils
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.mochyy.mochymusic.BuildConfig
+import com.mochyy.mochymusic.modules.security.SecretGuard
 import com.mochyy.mochymusic.ui.screens.CrashActivity
 import timber.log.Timber
 import java.io.File
@@ -20,7 +22,7 @@ class CrashHandler private constructor(
         Thread.getDefaultUncaughtExceptionHandler()
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
-        val crashLog = runCatching { buildCrashLog(throwable) }.getOrElse {
+        val crashLog = runCatching { sanitizeCrashLog(buildCrashLog(throwable)) }.getOrElse {
             // the crash report must never be the thing that crashes the crash handler
             "mochy Crash Report\n\n${throwable.javaClass.name}: ${throwable.message}"
         }
@@ -73,6 +75,31 @@ class CrashHandler private constructor(
     companion object {
         const val EXTRA_CRASH_LOG = "crash_log"
         const val LAST_CRASH_FILE = "last_crash.txt"
+
+        private val AuthHeaderPattern = Regex(
+            """(?i)(Authorization|Proxy-Authorization|X-Mochy-Auth|X-Mochy-Key)\s*[:=]\s*([^\r\n,]+)""",
+        )
+        private val BearerOrBasicPattern = Regex(
+            """(?i)\b(Bearer|Basic|Token|SAPISIDHASH|DeepL-Auth-Key)\s+[A-Za-z0-9._~+/=-]{6,}""",
+        )
+        private val CookieHeaderPattern = Regex(
+            """(?i)\b(Cookie|Set-Cookie)\s*[:=]\s*([^\r\n]+)""",
+        )
+        private val SensitiveParamPattern = Regex(
+            """(?i)\b(SAPISID|PAPISID|HSID|SSID|APISID|LOGIN_INFO|__Secure-[13]P(?:API)?SID(?:CC)?|sp_dc|access_token|refresh_token|client_secret|code_verifier|api[_-]?key|password|passwd|session_?token|media-user-token)\s*[:=]\s*([^\s;&"',}\r\n]+)""",
+        )
+        private val UrlCredsPattern = Regex("""(https?://)([^:@/\s]+):([^@/\s]+)@""")
+
+        /** Scrubs registered secrets and common credential/cookie/token patterns before logs hit disk or logcat. */
+        internal fun sanitizeCrashLog(raw: String): String {
+            var out = SecretGuard.redact(raw)
+            out = AuthHeaderPattern.replace(out) { "${it.groupValues[1]}: [REDACTED]" }
+            out = BearerOrBasicPattern.replace(out) { "${it.groupValues[1]} [REDACTED]" }
+            out = CookieHeaderPattern.replace(out) { "${it.groupValues[1]}: [REDACTED]" }
+            out = SensitiveParamPattern.replace(out) { "${it.groupValues[1]}=[REDACTED]" }
+            out = UrlCredsPattern.replace(out) { "${it.groupValues[1]}[REDACTED]@" }
+            return out
+        }
 
         fun install(context: Context) {
             val handler = CrashHandler(context.applicationContext)

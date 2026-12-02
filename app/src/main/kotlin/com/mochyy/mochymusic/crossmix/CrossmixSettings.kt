@@ -18,6 +18,8 @@ data class CrossmixSettings(
      * blend wouldn't work. On is there for anyone who would rather always hear both songs meet.
      */
     val alwaysMix: Boolean = false,
+    /** false on a phone that wouldn't play a song at another speed: only songs already at one tempo lock, through the delay line */
+    val stretches: Boolean = true,
 ) {
     companion object {
         val Default = CrossmixSettings()

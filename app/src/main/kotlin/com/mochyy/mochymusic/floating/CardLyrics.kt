@@ -104,7 +104,7 @@ class CardLyrics(
                 shownLine = Int.MIN_VALUE
             } else if (index != shownLine) {
                 // the song keeps its own title here, only the artist line gives way
-                show(CarLyricsPlayer.Overlay(metadata.id, line.text.trim()))
+                show(CarLyricsPlayer.Overlay(metadata.id, metadata.title, line.text.trim()))
                 shownLine = index
             }
             delay(if (current.isPlaying) PlayingTickMs else PausedTickMs)
