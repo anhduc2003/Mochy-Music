@@ -41,26 +41,41 @@ object ProfileSwap {
         val root = Profiles.root(app)
         val journalFile = File(root, JournalName)
         val nextFile = File(root, NextName)
-        val pending = readJson(nextFile)
-        // a request only means "leave the profile that is open now": one left over from a switch that already happened
-        // would move the wrong profile's folders, so it is dropped instead of applied
-        val wanted = pending?.takeIf { it.optString("from") == Profiles.activeId.value }
-        val journal = readJson(journalFile) ?: wanted?.also {
-            // the journal goes down before the request is cleared, so a cut in between still finishes this swap
-            writeAtomically(journalFile, it.put("phase", 1).toString())
-            nextFile.delete()
-        } ?: run {
-            // a newer request made while an older swap is still unfinished waits for that one: deleting it here would
-            // silently drop the switch someone asked for, and the app would open the same profile again
-            if (pending != null && journalFile.exists().not()) nextFile.delete()
-            return
+        // a stuck swap finishes first, then the request that arrived while it was stuck: both are whole moves of every
+        // folder, so they run one after the other, never at once
+        repeat(2) {
+            val request = readJson(nextFile)?.let { rebase(it, Profiles.activeId.value) }
+            val journal = readJson(journalFile) ?: request?.also {
+                // the journal goes down before the request is cleared, so a cut in between still finishes this swap
+                writeAtomically(journalFile, it.put("phase", 1).toString())
+                nextFile.delete()
+            } ?: run {
+                // a request that no longer means anything ("leave the profile that was open then", or a delete of one
+                // that isn't) is dropped here instead of being applied to the wrong profile
+                if (request == null) nextFile.delete()
+                return
+            }
+            val finished = runCatching { swap(app, journal, journalFile) }
+                .onFailure { Log.e(Tag, "Couldn't finish switching profiles", it) }
+                .isSuccess
+            if (!finished) return
+            emptyTrashLater(app, journal.optJSONArray("leftovers"))
         }
-        val finished = runCatching { swap(app, journal, journalFile) }
-            .onFailure { Log.e(Tag, "Couldn't finish switching profiles", it) }
-            .isSuccess
-        // a swap that didn't finish put back what it moved; nothing else is thrown out until a switch actually completes,
-        // in case a folder sitting in the trash is one the rollback couldn't reach
-        if (finished) emptyTrashLater(app, journal.optJSONArray("leftovers"))
+    }
+
+    /**
+     * A request made while an older swap was still unfinished names the profile that was open back then. Where it wanted
+     * to go is still what was asked for, so it is rebased onto whichever profile is open now. A delete is never rebased:
+     * it names the profile to remove, and removing the wrong one would be worse than the request being lost.
+     */
+    private fun rebase(request: JSONObject, active: String): JSONObject? {
+        val from = request.optString("from")
+        val to = request.optString("to")
+        return when {
+            from == active -> request
+            !request.optBoolean("drop") && to != active && Profiles.byId(to) != null -> request.put("from", active)
+            else -> null
+        }
     }
 
     private fun swap(app: Application, journal: JSONObject, journalFile: File) {
@@ -68,6 +83,9 @@ object ProfileSwap {
             journalFile.delete()
             return
         }
+        // the phase this launch found: undoing every move below puts the folders back exactly as they were, so the
+        // journal has to go back to this phase too, or a retry would skip the half it needs to redo
+        val startedAt = journal.optInt("phase", 1)
         val data = app.dataDir
         val trash = File(Profiles.root(app), "$TrashName/${System.nanoTime()}")
         val fixed = Fixed + TransferRestore.stagingDir(app).name
@@ -86,6 +104,7 @@ object ProfileSwap {
             for ((now, was) in moved.asReversed()) {
                 if (now.exists() && !File(was, now.name).exists()) moveInto(now, was)
             }
+            runCatching { writeAtomically(journalFile, journal.put("phase", startedAt).toString()) }
             throw error
         }
     }
