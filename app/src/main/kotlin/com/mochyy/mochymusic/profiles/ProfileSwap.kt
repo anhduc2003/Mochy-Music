@@ -41,29 +41,68 @@ object ProfileSwap {
         val root = Profiles.root(app)
         val journalFile = File(root, JournalName)
         val nextFile = File(root, NextName)
-        val journal = readJson(journalFile) ?: readJson(nextFile)?.also {
+        val pending = readJson(nextFile)
+        // a request only means "leave the profile that is open now": one left over from a switch that already happened
+        // would move the wrong profile's folders, so it is dropped instead of applied
+        val wanted = pending?.takeIf { it.optString("from") == Profiles.activeId.value }
+        val journal = readJson(journalFile) ?: wanted?.also {
             // the journal goes down before the request is cleared, so a cut in between still finishes this swap
             writeAtomically(journalFile, it.put("phase", 1).toString())
             nextFile.delete()
-        } ?: return
-        nextFile.delete()
-        runCatching { swap(app, journal, journalFile) }
+        } ?: run {
+            // a newer request made while an older swap is still unfinished waits for that one: deleting it here would
+            // silently drop the switch someone asked for, and the app would open the same profile again
+            if (pending != null && journalFile.exists().not()) nextFile.delete()
+            return
+        }
+        val finished = runCatching { swap(app, journal, journalFile) }
             .onFailure { Log.e(Tag, "Couldn't finish switching profiles", it) }
-        emptyTrashLater(app, journal.optJSONArray("leftovers"))
+            .isSuccess
+        // a swap that didn't finish put back what it moved; nothing else is thrown out until a switch actually completes,
+        // in case a folder sitting in the trash is one the rollback couldn't reach
+        if (finished) emptyTrashLater(app, journal.optJSONArray("leftovers"))
     }
 
     private fun swap(app: Application, journal: JSONObject, journalFile: File) {
-        val from = journal.getString("from")
-        val to = journal.getString("to")
-        val drop = journal.optBoolean("drop")
-        val data = app.dataDir
-        val root = Profiles.root(app)
-        val trash = File(root, "$TrashName/${System.nanoTime()}")
-        val fixed = Fixed + TransferRestore.stagingDir(app).name
-        if (from == to) {
+        if (journal.optString("from") == journal.optString("to")) {
             journalFile.delete()
             return
         }
+        val data = app.dataDir
+        val trash = File(Profiles.root(app), "$TrashName/${System.nanoTime()}")
+        val fixed = Fixed + TransferRestore.stagingDir(app).name
+
+        // every move this launch made, newest last, so a failure can put the data back where it was: the app then opens on
+        // whole folders instead of half of each, and the journal is left for the next start to try again
+        val moved = ArrayList<Pair<File, File>>()
+        fun move(entry: File, folder: File) {
+            val was = entry.parentFile
+            if (!moveInto(entry, folder)) throw IOException("Couldn't move ${entry.name} into ${folder.name}")
+            if (was != null) moved += File(folder, entry.name) to was
+        }
+        try {
+            swapFolders(app, journal, journalFile, data, trash, fixed, ::move)
+        } catch (error: Throwable) {
+            for ((now, was) in moved.asReversed()) {
+                if (now.exists() && !File(was, now.name).exists()) moveInto(now, was)
+            }
+            throw error
+        }
+    }
+
+    private fun swapFolders(
+        app: Application,
+        journal: JSONObject,
+        journalFile: File,
+        data: File,
+        trash: File,
+        fixed: Set<String>,
+        move: (File, File) -> Unit,
+    ) {
+        val from = journal.getString("from")
+        val to = journal.getString("to")
+        val drop = journal.optBoolean("drop")
+        val root = Profiles.root(app)
 
         if (journal.optInt("phase", 1) == 1) {
             // the launcher icon is the phone's, not a profile's, so its setting travels with every switch
@@ -76,7 +115,7 @@ object ProfileSwap {
                 val keep = !drop && entry.name != "cache"
                 // one already parked is the real data, and this one what a start after a failed swap made in its place
                 val parkedAlready = keep && File(parked, entry.name).exists()
-                moveOrFail(entry, if (keep && !parkedAlready) parked else trash)
+                move(entry, if (keep && !parkedAlready) parked else trash)
             }
             writeAtomically(journalFile, journal.put("phase", 2).toString())
         }
@@ -84,8 +123,8 @@ object ProfileSwap {
         val waiting = Profiles.parkedDir(app, to)
         for (entry in waiting.listFiles().orEmpty()) {
             // anything here of the same name was made by a start that came before this swap finished, the parked one is real
-            File(data, entry.name).takeIf { it.exists() }?.let { moveOrFail(it, trash) }
-            moveOrFail(entry, data)
+            File(data, entry.name).takeIf { it.exists() }?.let { move(it, trash) }
+            move(entry, data)
         }
         waiting.delete()
         File(root, IconName).takeIf { it.exists() }?.copyTo(File(data, "shared_prefs/$IconName").apply { parentFile?.mkdirs() }, overwrite = true)
@@ -104,12 +143,6 @@ object ProfileSwap {
         if (entry.renameTo(File(folder, entry.name))) return true
         Log.w(Tag, "Couldn't move ${entry.name} into ${folder.name}")
         return false
-    }
-
-    // a swap only counts once every folder is in its place: one left behind is the old profile's data, and the second half of
-    // the swap would move it to the trash as if a start had made it. Throwing keeps the journal, so the next start tries again
-    private fun moveOrFail(entry: File, folder: File) {
-        if (!moveInto(entry, folder)) throw IOException("Couldn't move ${entry.name} into ${folder.name}")
     }
 
     // thrown out data and a deleted profile's songs on a card go away in the background, the app starts without waiting for them
