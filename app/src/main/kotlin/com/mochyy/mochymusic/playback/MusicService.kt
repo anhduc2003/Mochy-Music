@@ -911,7 +911,11 @@ class MusicService :
     private var unregisterMemoryTrim: (() -> Unit)? = null
     private var activeCardPlayer: OriginCardPlayer? = null
     private var crossfadePairListener: Pair<ExoPlayer, Player.Listener>? = null
-    private var crossmixPairListener: Pair<ExoPlayer, Player.Listener>? = null
+    // the listener that keeps a mixed pair playing and pausing together, and the two players it was paired with: a later
+    // transition can replace it before the older outgoing side is released, and taking the newer one off would leave the
+    // audible song running while playback looks paused
+    private class CrossmixPair(val incoming: ExoPlayer, val outgoing: ExoPlayer, val listener: Player.Listener)
+    private var crossmixPairListener: CrossmixPair? = null
     private val appInForegroundFlow = MutableStateFlow(
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
     )
@@ -5136,7 +5140,7 @@ class MusicService :
         islandLyrics = null
         crossfadePairListener?.let { (p, l) -> runCatching { p.removeListener(l) } }
         crossfadePairListener = null
-        crossmixPairListener?.let { (p, l) -> runCatching { p.removeListener(l) } }
+        crossmixPairListener?.let { runCatching { it.incoming.removeListener(it.listener) } }
         crossmixPairListener = null
         activeCardPlayer?.detach()
         activeCardPlayer = null
@@ -6196,7 +6200,7 @@ class MusicService :
             incoming.addListener(this@MusicService)
             incoming.addListener(sleepTimer)
             sleepTimer.player = incoming
-            crossmixPairListener?.let { (p, l) -> runCatching { p.removeListener(l) } }
+            crossmixPairListener?.let { runCatching { it.incoming.removeListener(it.listener) } }
             val pairedOutgoing = outgoing
             val pairListener = object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -6215,7 +6219,7 @@ class MusicService :
                 }
             }
             incoming.addListener(pairListener)
-            crossmixPairListener = incoming to pairListener
+            crossmixPairListener = CrossmixPair(incoming, outgoing, pairListener)
 
             try {
                 (mediaSession as MediaSession).player = wrapSessionPlayer(incoming)
@@ -6237,8 +6241,11 @@ class MusicService :
         }
 
         override fun release(outgoing: ExoPlayer) {
-            crossmixPairListener?.let { (p, l) -> runCatching { p.removeListener(l) } }
-            crossmixPairListener = null
+            // only this side's own pair goes with it; a transition that took over meanwhile keeps its listener
+            crossmixPairListener?.takeIf { it.outgoing === outgoing }?.let {
+                runCatching { it.incoming.removeListener(it.listener) }
+                crossmixPairListener = null
+            }
             runCatching { announceEffectSession(outgoing.audioSessionId, open = false) }
             runCatching {
                 outgoing.stop()

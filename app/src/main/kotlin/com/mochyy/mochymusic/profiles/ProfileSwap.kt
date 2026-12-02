@@ -10,6 +10,7 @@ import com.mochyy.mochymusic.utils.isMainProcess
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 // moves one profile's data out of the app's folders and another's in, at the very start of a launch before anything has a file open; see docs/notes/profiles.md
 object ProfileSwap {
@@ -75,7 +76,7 @@ object ProfileSwap {
                 val keep = !drop && entry.name != "cache"
                 // one already parked is the real data, and this one what a start after a failed swap made in its place
                 val parkedAlready = keep && File(parked, entry.name).exists()
-                moveInto(entry, if (keep && !parkedAlready) parked else trash)
+                moveOrFail(entry, if (keep && !parkedAlready) parked else trash)
             }
             writeAtomically(journalFile, journal.put("phase", 2).toString())
         }
@@ -83,8 +84,8 @@ object ProfileSwap {
         val waiting = Profiles.parkedDir(app, to)
         for (entry in waiting.listFiles().orEmpty()) {
             // anything here of the same name was made by a start that came before this swap finished, the parked one is real
-            File(data, entry.name).takeIf { it.exists() }?.let { moveInto(it, trash) }
-            moveInto(entry, data)
+            File(data, entry.name).takeIf { it.exists() }?.let { moveOrFail(it, trash) }
+            moveOrFail(entry, data)
         }
         waiting.delete()
         File(root, IconName).takeIf { it.exists() }?.copyTo(File(data, "shared_prefs/$IconName").apply { parentFile?.mkdirs() }, overwrite = true)
@@ -98,9 +99,17 @@ object ProfileSwap {
     }
 
     // a rename inside the app's own storage: instant, even for gigabytes of downloads; it never deletes, a clash is sorted out by the caller
-    private fun moveInto(entry: File, folder: File) {
+    private fun moveInto(entry: File, folder: File): Boolean {
         folder.mkdirs()
-        if (!entry.renameTo(File(folder, entry.name))) Log.w(Tag, "Couldn't move ${entry.name} into ${folder.name}")
+        if (entry.renameTo(File(folder, entry.name))) return true
+        Log.w(Tag, "Couldn't move ${entry.name} into ${folder.name}")
+        return false
+    }
+
+    // a swap only counts once every folder is in its place: one left behind is the old profile's data, and the second half of
+    // the swap would move it to the trash as if a start had made it. Throwing keeps the journal, so the next start tries again
+    private fun moveOrFail(entry: File, folder: File) {
+        if (!moveInto(entry, folder)) throw IOException("Couldn't move ${entry.name} into ${folder.name}")
     }
 
     // thrown out data and a deleted profile's songs on a card go away in the background, the app starts without waiting for them
