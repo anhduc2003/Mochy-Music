@@ -114,6 +114,38 @@ class SoundCloudModuleTest {
     }
 
     @Test
+    fun `a go plus upload reports the length of its preview and is left out of playback matches`() {
+        val tracks = module.tracksIn(
+            """
+            {"collection":[
+              {"id":275940522,"title":"Blank Space","streamable":true,"policy":"SNIP",
+               "duration":30000,"full_duration":231863,"user":{"username":"Taylor Swift"},"media":{"transcodings":[]}},
+              {"id":215764028,"title":"Blank Space","streamable":true,"policy":"MONETIZE",
+               "duration":231987,"full_duration":232040,"user":{"username":"Taylor Swift"},"media":{"transcodings":[]}}
+            ]}
+            """.trimIndent(),
+        )
+
+        assertEquals(30_000L, tracks.first().catalog.durationMs)
+        assertEquals(232_040L, tracks.last().catalog.durationMs)
+        assertEquals(listOf("215764028"), module.matchable(tracks).map { it.catalog.id })
+    }
+
+    @Test
+    fun `an upload whose playable length is far below the whole one is a preview too`() {
+        val track = module.tracksIn(
+            """
+            {"collection":[
+              {"id":1,"title":"A song","streamable":true,"duration":30000,"full_duration":180000,"media":{"transcodings":[]}}
+            ]}
+            """.trimIndent(),
+        ).single()
+
+        assertEquals(30_000L, track.catalog.durationMs)
+        assertTrue(module.matchable(listOf(track)).isEmpty())
+    }
+
+    @Test
     fun `best quality opens the adaptive transcoding first`() {
         val ordered = module.ordered(tracks().first().transcodings, SoundCloudModule.OptionBest)
 

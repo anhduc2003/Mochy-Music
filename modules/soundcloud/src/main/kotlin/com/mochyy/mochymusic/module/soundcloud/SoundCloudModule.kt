@@ -263,7 +263,7 @@ class SoundCloudModule : SourceModule {
                 return ResolveResult.Unavailable("SoundCloud answered ${response.code}")
             }
             host.storage.set("unreachable", null)
-            val candidates = tracksIn(response.text)
+            val candidates = matchable(tracksIn(response.text))
             val best = TrackMatcher.ranked(track, candidates.map { it.catalog }).firstOrNull()
                 ?.let { scored -> candidates.first { it.catalog === scored.track } }
             if (best == null) {
@@ -545,6 +545,13 @@ class SoundCloudModule : SourceModule {
         return collection.mapNotNull { element -> (element as? JsonObject)?.let(::trackOf) }
     }
 
+    /**
+     * The uploads a song from another provider may play from. A Go+ upload's 30-second preview is
+     * left out, so the song plays from a full upload of it, or from YouTube, instead of stopping
+     * after 30 seconds.
+     */
+    internal fun matchable(tracks: List<ScTrack>): List<ScTrack> = tracks.filterNot { it.snip }
+
     /** one upload as the api describes it, from a search answer or from `/tracks/{id}` */
     private fun trackOf(upload: JsonObject): ScTrack? {
         val id = upload.long("id") ?: return null
@@ -554,16 +561,24 @@ class SoundCloudModule : SourceModule {
             .orEmpty()
         val user = upload["user"] as? JsonObject
         val artist = user?.string("username").orEmpty()
+        // A Go+ track streams only its first 30 seconds: the api marks it `policy: SNIP`, and its
+        // `duration` is that preview while `full_duration` is the whole upload. Reporting the
+        // preview as the length is what keeps a 30-second clip from passing for a full song.
+        val fullDurationMs = upload.long("full_duration")?.takeIf { it > 0 }
+        val playableDurationMs = upload.long("duration")?.takeIf { it > 0 }
+        val snip = upload.string("policy").equals("SNIP", ignoreCase = true) ||
+            (fullDurationMs != null && playableDurationMs != null && playableDurationMs * 2 < fullDurationMs)
         return ScTrack(
             catalog = CatalogTrack(
                 id = id.toString(),
                 title = title,
                 artist = artist,
-                durationMs = upload.long("full_duration")?.takeIf { it > 0 } ?: upload.long("duration"),
+                durationMs = if (snip) playableDurationMs ?: fullDurationMs else fullDurationMs ?: playableDurationMs,
             ),
             transcodings = transcodings,
             authorization = upload.string("track_authorization").orEmpty(),
             streamable = upload.boolean("streamable") != false,
+            snip = snip,
             artworkUrl = upload.string("artwork_url")?.replace("-large", "-t500x500"),
             likesCount = upload.long("likes_count") ?: upload.long("favoritings_count"),
             commentCount = upload.long("comment_count"),
@@ -1045,6 +1060,8 @@ class SoundCloudModule : SourceModule {
         val transcodings: List<ScTranscoding>,
         val authorization: String,
         val streamable: Boolean,
+        /** a Go+ upload SoundCloud gives only a 30-second preview of */
+        val snip: Boolean = false,
         val artworkUrl: String? = null,
         val likesCount: Long? = null,
         val commentCount: Long? = null,

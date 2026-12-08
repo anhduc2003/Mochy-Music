@@ -59,6 +59,13 @@ object TrackMatcher {
 
         val wantMs = query.durationMs
         val haveMs = song.durationMs
+        // a snippet or a preview is not the recording, however well the title and artist match:
+        // SoundCloud streams 30 seconds of a Go+ track, and half the length apart can never be it
+        if (wantMs != null && haveMs != null && wantMs > 0 && haveMs > 0) {
+            val shorter = minOf(wantMs, haveMs)
+            val longer = maxOf(wantMs, haveMs)
+            if (shorter * 2 < longer && longer - shorter > 45_000) return 0f
+        }
         val duration = if (wantMs != null && haveMs != null) {
             val diff = abs(wantMs - haveMs) / 1000f
             when {
