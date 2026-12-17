@@ -921,14 +921,18 @@ half4 main(float2 coord) {
 
 
 // unit width dst in gradient reused on every karaoke frame to avoid per frame brush allocations
-private val KaraokeEdgeFadePaint = android.graphics.Paint().apply {
-    shader = android.graphics.LinearGradient(
-        0f, 0f, 1f, 0f,
-        android.graphics.Color.BLACK,
-        android.graphics.Color.TRANSPARENT,
-        android.graphics.Shader.TileMode.CLAMP,
-    )
-    xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+// built on first draw, not when the file's other functions are merely referenced: a plain JVM unit
+// test that calls splitBackingVocal was loading android.graphics.Paint and failing on the stub
+private val KaraokeEdgeFadePaint: android.graphics.Paint by lazy {
+    android.graphics.Paint().apply {
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 1f, 0f,
+            android.graphics.Color.BLACK,
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
 }
 
 // where the sweep is for a caller that has to follow it, written from draw so reading it costs nothing
