@@ -39,6 +39,9 @@
 > [!WARNING]
 > Ứng dụng vẫn đang trong giai đoạn beta! Hãy chờ đón vài lỗi nhé! Báo lỗi cho mình cũng sẽ rất hữu ích!!!
 
+> [!WARNING]
+> Chỉ tải Mochy từ repo này hoặc từ [mochy.fun](https://mochy.fun). Những trang khác dùng tên Mochy không phải của bọn mình. Bọn mình **không** cung cấp nguồn FLAC/Hi-res một cách chính thức.
+
 **Tài liệu đầy đủ:** [mochy.fun/wiki](https://mochy.fun/wiki/).
 
 ---
@@ -247,6 +250,8 @@ Forks are welcome, that's what open source is for! Just two asks:
 - **Auto Eq** ([Web](https://autoeq.app)) — Cơ sở dữ liệu bộ cân bằng âm thanh
 - **lrc.red** ([Web](https://lrc.red)) — Lời bài hát khớp theo từng từ cho hàng triệu bài hát, miễn phí cho mọi người
 - **InnertubeX** của [nyxireal](https://github.com/nyxiereal) ([Repo](https://github.com/metrolistGroup/innertubex)) — Truy cập API YouTube
+- **Kurl** của [John Shields](https://github.com/johnshields) ([Repo](https://github.com/johnshields/kurl)) — Trình phân giải liên kết nhạc mặc định cho "Chia sẻ sang ứng dụng phát nhạc", có thể tự lưu trữ (xem [docs/notes/link-resolvers.md](docs/notes/link-resolvers.md))
+- **Redomi** của [acszo](https://github.com/acszo) ([Repo](https://github.com/acszo/Redomi)) — Nguồn cảm hứng cho việc tìm một bài hát trên nhiều dịch vụ phát nhạc
 
 ---
 

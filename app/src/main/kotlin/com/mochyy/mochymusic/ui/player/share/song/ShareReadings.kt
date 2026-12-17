@@ -72,22 +72,23 @@ internal fun ShareLyricReadings(session: SongShareSession) {
         val switch = withContext(Dispatchers.Default) { romanizeSwitchFor(lines) }
         // romanised to start with when the lyrics page romanises this language
         if (!session.readingChoiceTouched) {
-            session.readingChoice = session.readingChoice.copy(romanize = switch != null && context.dataStore.get(switch, true))
+            session.readingChoice = session.readingChoice.copy(romanize = switch != null && context.dataStore.get(switch, com.mochyy.mochymusic.constants.defaultRomanize(switch)))
         }
         val found = HashMap<LyricsEntry, LineReading>()
-        readSong(lines, allowed = { true }) { index, reading ->
+        val hangul = context.dataStore.get(com.mochyy.mochymusic.constants.LyricsReadingScriptKey, com.mochyy.mochymusic.constants.defaultReadingScript()) == "hangul"
+        readSong(lines, allowed = { true }, hangul = hangul) { index, reading ->
             if (reading?.text != null) found[lines[index]] = reading
         }
         session.lineReadings = found
     }
-    val (target) = rememberPreference(TranslateLanguageKey, defaultValue = "en")
+    val (target) = rememberPreference(TranslateLanguageKey, defaultValue = com.mochyy.mochymusic.constants.defaultTranslateLanguage())
     val (source) = rememberPreference(TranslateSourceLanguageKey, defaultValue = "auto")
     LaunchedEffect(lines, target, source) {
         session.lineTranslations = emptyMap()
         // only fetched once the switch is on, and kept after, so switching it off and on again is instant
         snapshotFlow { session.readingChoice.translate }.collectLatest { on ->
             if (on && session.lineTranslations.isEmpty()) {
-                session.lineTranslations = translateForShare(lines, database, session.song.id, target.ifBlank { "en" }, source)
+                session.lineTranslations = translateForShare(lines, database, session.song.id, target.ifBlank { com.mochyy.mochymusic.constants.defaultTranslateLanguage() }, source)
             }
         }
     }

@@ -17,10 +17,7 @@ import com.mochyy.mochymusic.ui.menu.ArtistMenu
 import com.mochyy.mochymusic.viewmodels.LibraryHomeViewModel
 import com.mochyy.mochymusic.viewmodels.LibraryShelfKind
 
-/**
- * The library's artists, or with a [shelf] the Local or Cached tab's: only the artists of that
- * tab's songs, each with how many of its songs are there.
- */
+// the library's artists or with a shelf the local or cached tab's, only the artists of that tab's songs each with how many of its songs are ther
 @Composable
 fun LibraryArtistsScreen(
     navController: NavController,
@@ -44,6 +41,7 @@ fun LibraryArtistsScreen(
             when (shelf) {
                 LibraryShelfKind.Local -> R.string.lib_artists_local_subtitle
                 LibraryShelfKind.Cached -> R.string.lib_artists_cached_subtitle
+                LibraryShelfKind.Downloaded -> R.string.lib_artists_downloaded_subtitle
                 null -> R.string.lib_artists_all_subtitle
             },
         ),
@@ -56,6 +54,7 @@ fun LibraryArtistsScreen(
             when (shelf) {
                 LibraryShelfKind.Local -> resources.getString(R.string.lib_count_on_device, count)
                 LibraryShelfKind.Cached -> resources.getString(R.string.lib_count_cached, count)
+                LibraryShelfKind.Downloaded -> resources.getString(R.string.lib_count_downloaded, count)
                 null -> count
             }
         },

@@ -43,8 +43,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -89,6 +93,7 @@ import com.mochyy.mochymusic.modules.skin.StackAlign
 import com.mochyy.mochymusic.modules.skin.skinColor
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.damageBoundary
+import com.mochyy.mochymusic.ui.component.shaderEffect
 import com.mochyy.mochymusic.ui.player.CarouselPictures
 import com.mochyy.mochymusic.ui.player.SongCarousel
 import com.mochyy.mochymusic.ui.player.menu.SkinCustomiseSheet
@@ -141,6 +146,8 @@ internal class SkinContext(
     val editor: ModuleEditorState? = null,
     /** the song's facts for {about}, {genres} and friends, null when no text names them */
     val songInfo: SkinSongInfo? = null,
+    /** true when rendered on the lock screen: blocks navigation, links, menus and settings changes while locked */
+    val lockScreen: Boolean = false,
 ) {
     /** a size that stays mochy's own however the blocks are scaled, for what lines up with the chevron */
     fun fixed(size: Dp): Dp = size / scale
@@ -190,19 +197,27 @@ internal class SkinContext(
 }
 
 @Composable
-internal fun ModulePlayerStyle(actions: StyleActions, modifier: Modifier, preview: Boolean) {
+internal fun ModulePlayerStyle(
+    actions: StyleActions,
+    modifier: Modifier,
+    preview: Boolean,
+    lockScreen: Boolean = false,
+) {
     // the look can go off a frame before the player falls back to the flagship; nothing is drawn for that frame
-    val style = LocalModuleStyle.current ?: ActiveSkin.style ?: return
+    val style = LocalModuleStyle.current ?: (if (lockScreen) ActiveSkin.lockStyle else ActiveSkin.style) ?: return
     val skin = style.skin
     val layout = style.player
     var customiseOpen by remember { mutableStateOf(false) }
     val openMenu = remember { mutableStateOf({}) }
     // what someone is dragging in the editor shows at once, before it's kept
-    val editor = LocalModuleEditor.current?.takeIf { !preview }
+    val editor = if (lockScreen) null else LocalModuleEditor.current?.takeIf { !preview }
     val values = editor?.let { style.values + it.overrides } ?: style.values
     val context = rememberSkinContext(
         style, actions, preview, rememberStyleCarousel(preview), values,
-        openMenu = { openMenu.value() }, openCustomise = { customiseOpen = true }, editor = editor,
+        openMenu = if (lockScreen) ({}) else ({ openMenu.value() }),
+        openCustomise = if (lockScreen) ({}) else ({ customiseOpen = true }),
+        editor = editor,
+        lockScreen = lockScreen,
     )
     val tones = context.tones
     val scale = context.scale
@@ -211,7 +226,7 @@ internal fun ModulePlayerStyle(actions: StyleActions, modifier: Modifier, previe
     // which of the layout's surfaces is fullscreen, kept over the swap between the layout and the fullscreen copy
     val surfaceStage = remember(layout) { SurfaceStage() }
     StyleFrame(preview, modifier, tones, background) { landscape, menuOpen, setMenuOpen ->
-        openMenu.value = { setMenuOpen(true) }
+        openMenu.value = { if (!lockScreen) setMenuOpen(true) }
         // the corner every editor tile is measured from
         Box(Modifier.fillMaxSize().editRoot(editor))
         val insets = styleInsets(landscape)
@@ -220,8 +235,8 @@ internal fun ModulePlayerStyle(actions: StyleActions, modifier: Modifier, previe
         CompositionLocalProvider(LocalSurfaceStage provides surfaceStage) {
             PlayerFont(skin.moduleId) {
                 ScaledContent(scale) {
-                    // a surface gone fullscreen covers the layout and its header, the chevron still over it
-                    val full = surfaceStage.full?.takeIf { !preview }
+                    // a surface gone fullscreen covers the layout and its header, the chevron still over it; disabled on lock screen so a surface can never hijack the keyguard
+                    val full = if (lockScreen) null else surfaceStage.full?.takeIf { !preview }
                     if (full != null) {
                         SurfaceFullscreenHost(full, context, insets)
                     } else {
@@ -231,47 +246,49 @@ internal fun ModulePlayerStyle(actions: StyleActions, modifier: Modifier, previe
                 }
             }
         }
-        val button = layout.menuButton
-        val buttonTones = remember(tones, button, context.cover, context.accent) {
-            tones.copy(
-                chip = button.fill?.let(context::color) ?: tones.chip,
-                ink = button.color?.let(context::color) ?: tones.ink,
-            )
+        if (!lockScreen) {
+            val button = layout.menuButton
+            val buttonTones = remember(tones, button, context.cover, context.accent) {
+                tones.copy(
+                    chip = button.fill?.let(context::color) ?: tones.chip,
+                    ink = button.color?.let(context::color) ?: tones.ink,
+                )
+            }
+            val chevron = rememberChevronArt(button, context)
+            val side = if (button.side == MenuSide.Start) insets.start else insets.end
+            val customMenuStyle = layout.menuStyle ?: ActiveSkin.menuStyle?.style
+            val menuExtras = rememberSkinMenuExtras(context) + listOfNotNull(rememberSurfaceMenuItem(surfaceStage, context))
+            if (customMenuStyle != null) {
+                SkinBubbleMenu(
+                    open = menuOpen,
+                    onOpenChange = setMenuOpen,
+                    context = context,
+                    style = customMenuStyle,
+                    end = 22.dp + side,
+                    edge = if (customMenuStyle.atBottom) insets.bottom + 20.dp else insets.top + 20.dp,
+                    buttonSize = MenuButton,
+                    showButton = button.side != MenuSide.Hidden,
+                    extras = menuExtras,
+                    atStart = button.side == MenuSide.Start,
+                    buttonTones = buttonTones,
+                    chevron = chevron,
+                )
+            } else {
+                StyleMenu(
+                    open = menuOpen, onOpenChange = setMenuOpen, tones = tones, actions = actions,
+                    atBottom = false,
+                    end = 22.dp + side, edge = insets.top + 20.dp, buttonSize = MenuButton,
+                    showButton = button.side != MenuSide.Hidden,
+                    extras = menuExtras,
+                    atStart = button.side == MenuSide.Start,
+                    buttonTones = buttonTones,
+                    chevron = chevron,
+                )
+            }
+            if (customiseOpen) SkinCustomiseSheet(onDismiss = { customiseOpen = false })
+            // over everything, the chevron too, so while the editor is up only the tiles answer a finger
+            ModuleEditTiles(context, editor)
         }
-        val chevron = rememberChevronArt(button, context)
-        val side = if (button.side == MenuSide.Start) insets.start else insets.end
-        val customMenuStyle = layout.menuStyle ?: ActiveSkin.menuStyle?.style
-        val menuExtras = rememberSkinMenuExtras(context) + listOfNotNull(rememberSurfaceMenuItem(surfaceStage, context))
-        if (customMenuStyle != null) {
-            SkinBubbleMenu(
-                open = menuOpen,
-                onOpenChange = setMenuOpen,
-                context = context,
-                style = customMenuStyle,
-                end = 22.dp + side,
-                edge = if (customMenuStyle.atBottom) insets.bottom + 20.dp else insets.top + 20.dp,
-                buttonSize = MenuButton,
-                showButton = button.side != MenuSide.Hidden,
-                extras = menuExtras,
-                atStart = button.side == MenuSide.Start,
-                buttonTones = buttonTones,
-                chevron = chevron,
-            )
-        } else {
-            StyleMenu(
-                open = menuOpen, onOpenChange = setMenuOpen, tones = tones, actions = actions,
-                atBottom = false,
-                end = 22.dp + side, edge = insets.top + 20.dp, buttonSize = MenuButton,
-                showButton = button.side != MenuSide.Hidden,
-                extras = menuExtras,
-                atStart = button.side == MenuSide.Start,
-                buttonTones = buttonTones,
-                chevron = chevron,
-            )
-        }
-        if (customiseOpen) SkinCustomiseSheet(onDismiss = { customiseOpen = false })
-        // over everything, the chevron too, so while the editor is up only the tiles answer a finger
-        ModuleEditTiles(context, editor)
     }
 }
 
@@ -321,6 +338,7 @@ internal fun rememberSkinContext(
     openMenu: () -> Unit,
     openCustomise: () -> Unit,
     editor: ModuleEditorState? = null,
+    lockScreen: Boolean = false,
 ): SkinContext {
     val skin = style.skin
     val layout = style.player
@@ -357,6 +375,7 @@ internal fun rememberSkinContext(
         openMenu = openMenu, openCustomise = openCustomise,
         live = live, events = events, landscape = landscape, glass = glass, audio = audio, queue = queue,
         lyricClock = lyricClock, scale = scale, editor = editor, songInfo = songInfo,
+        lockScreen = lockScreen,
     )
 }
 
@@ -534,12 +553,58 @@ private fun SkinCover(block: SkinBlock.Cover, context: SkinContext, modifier: Mo
         CoverShape.Rounded -> RoundedCornerShape(block.corner)
     }
     val turn = if (block.spin) rememberRecordTurn(context.preview, block.spinSpeed) else null
+    // the module's shader runs over the picture, its video and its frame together, in the theme's colours while one is on
+    val effect = block.effect?.let { source -> ActiveSkin.shader(context.skin.moduleId, source.file)?.let { it to source.uniforms } }
+    val theme = ActiveSkin.theme
+    // the open player's cover is where the mini player's flies to; previews, the mini row and the lock screen sit out
+    val slotCorner = when (block.shape) {
+        CoverShape.Circle -> 1000.dp
+        CoverShape.Square -> 0.dp
+        CoverShape.Rounded -> block.corner
+    }
+    val outOfSlot = context.preview || context.lockScreen || context.landscape || context.layout.id == "mini"
+    val cacheStaticBleed = block.bleed && turn == null && block.media.isEmpty() && effect == null
     Box(
         modifier = modifier
             .coverSize(block)
-            // a turning cover redraws every frame, so it's kept to its own box and nothing else repaints with it
-            .then(if (turn != null) Modifier.damageBoundary() else Modifier),
+            .moduleCoverSlot(slotCorner, outOfSlot)
+            // isolate turning or bleeding covers and cache static bleed into one texture so backdrop ticks never re-blur it
+            .then(
+                when {
+                    cacheStaticBleed -> Modifier
+                        .damageBoundary()
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    turn != null || block.bleed -> Modifier.damageBoundary()
+                    else -> Modifier
+                },
+            )
+            .then(
+                if (effect != null) {
+                    Modifier.shaderEffect(
+                        program = effect.first,
+                        uniforms = effect.second,
+                        ink = theme?.color { ink } ?: context.color(SkinColor.Ink),
+                        paper = theme?.color { background } ?: Color.Black,
+                    )
+                } else Modifier,
+            )
     ) {
+        // a bleeding cover is recorded once, its foot is drawn again through a growing blur, and only its last stretch fades into the player's background
+        val bleedLayer = if (block.bleed) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
+        Box(
+            modifier = if (bleedLayer == null) {
+                Modifier.matchParentSize()
+            } else {
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        bleedLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(bleedLayer)
+                        drawRect(brush = CoverFootFade, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    }
+            },
+        ) {
         CarouselPictures(
             carousel = context.carousel,
             fallbackUrl = context.track.artwork,
@@ -576,8 +641,40 @@ private fun SkinCover(block: SkinBlock.Cover, context: SkinContext, modifier: Mo
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        }
+        if (bleedLayer != null) CoverFootBlur(bleedLayer)
     }
 }
+
+// the sharp cover holds until near its foot, then gives way to the blur drawn over it
+private val CoverFootFade = androidx.compose.ui.graphics.Brush.verticalGradient(0.7f to Color.Black, 1f to Color.Transparent)
+
+// the lower half of a bleeding cover again, blurred more the lower it goes and easing out at the very bottom, so the art frosts into the player instead of just fading
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.CoverFootBlur(layer: androidx.compose.ui.graphics.layer.GraphicsLayer) {
+    // high quality on android 13+ grows the blur in one pass; elsewhere it's the cheaper fixed blur under the same mask
+    val smooth = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+        com.mochyy.mochymusic.ui.component.LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
+    com.mochyy.mochymusic.ui.component.DownscaledBlur(
+        radius = { com.mochyy.mochymusic.ui.component.BlurEffectCache.effectiveRadius(34f) },
+        tileMode = android.graphics.Shader.TileMode.CLAMP,
+        mask = CoverFootMask,
+        growDown = if (smooth) true else null,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .fillMaxHeight(0.5f),
+    ) { fullSize ->
+        translate(top = fullSize.height - layer.size.height.toFloat()) { drawLayer(layer) }
+    }
+}
+
+private val CoverFootMask = androidx.compose.ui.graphics.Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.45f to Color.Black.copy(alpha = 0.9f),
+    0.82f to Color.Black.copy(alpha = 0.9f),
+    1f to Color.Transparent,
+)
 
 // fixed in dp when the layout gives a width or height, else its share of the width, always at its own ratio
 private fun Modifier.coverSize(block: SkinBlock.Cover): Modifier {
@@ -681,20 +778,32 @@ private fun SkinProgress(block: SkinBlock.Progress, context: SkinContext, modifi
     val interactive = LocalStyleInteractive.current
     val played = context.color(block.color)
     val rest = context.color(block.track)
-    val thickness = when (block.style) {
+    // where a drag holds the bar, so it follows the finger instead of the song until it's let go
+    val held = remember { mutableFloatStateOf(-1f) }
+    val dragging = held.floatValue >= 0f
+    val dynamicThickness by androidx.compose.animation.core.animateDpAsState(
+        targetValue = when (block.style) {
+            ProgressStyle.Line -> 3.dp
+            ProgressStyle.Thick -> 7.dp
+            ProgressStyle.Pill -> 14.dp
+            ProgressStyle.Thin -> if (dragging) 12.dp else 7.dp
+        },
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "skinProgressThickness",
+    )
+    val baseHeight = when (block.style) {
         ProgressStyle.Line -> 3.dp
         ProgressStyle.Thick -> 7.dp
         ProgressStyle.Pill -> 14.dp
+        ProgressStyle.Thin -> 12.dp
     }
-    // where a drag holds the bar, so it follows the finger instead of the song until it's let go
-    val held = remember { mutableFloatStateOf(-1f) }
     val duration = context.duration
     val seekable = block.seek && !context.preview && connection != null
     Column(modifier.fillMaxWidth()) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(thickness + 20.dp)
+                .height(baseHeight + 20.dp)
                 .then(
                     if (!seekable) Modifier else Modifier
                         .pointerInput(duration) {
@@ -723,7 +832,7 @@ private fun SkinProgress(block: SkinBlock.Progress, context: SkinContext, modifi
                 .drawBehind {
                     val fraction = held.floatValue.takeIf { it >= 0f }
                         ?: (context.position.positionMs().toFloat() / duration).coerceIn(0f, 1f)
-                    val stroke = thickness.toPx()
+                    val stroke = dynamicThickness.toPx()
                     val y = size.height / 2f
                     val start = stroke / 2f
                     val end = size.width - stroke / 2f

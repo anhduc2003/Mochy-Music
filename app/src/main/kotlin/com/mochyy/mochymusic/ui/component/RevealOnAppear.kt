@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -39,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import kotlin.math.min
 
 private val RevealEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -53,13 +53,10 @@ private const val BurstWindowMs = 120L
 private const val BurstStepMs = 60
 private const val BurstMaxSteps = 6
 
-/** colour of a loading bone, before the wave modulates it */
-val BoneColor = Color(0xFFD9D9D9).copy(alpha = 0.22f)
+/** colour of a loading bone, before the wave modulates it (no grey under a look theme) */
+val BoneColor: Color get() = com.mochyy.mochymusic.ui.theme.LookTheme.placeholderFill(Color(0xFFD9D9D9).copy(alpha = 0.22f))
 
-/**
- * which keys already played their reveal. kept with rememberSaveable so coming back to a screen
- * (or scrolling a row back in) doesn't animate everything a second time.
- */
+// which keys already played their reveal, kept with remember saveable so coming back to a screen or scrolling a row back in doesn't animate everything a second time
 @Stable
 class RevealSeenState(initial: Collection<String> = emptyList()) {
     private val seen = HashSet(initial)
@@ -93,11 +90,7 @@ class RevealSeenState(initial: Collection<String> = emptyList()) {
 fun rememberRevealSeenState(): RevealSeenState =
     rememberSaveable(saver = RevealSeenState.Saver) { RevealSeenState() }
 
-/**
- * bones while [data] is null, then: bones fade out, a short empty beat, and the content fades and
- * slides up into place. only the loading -> loaded switch animates, later data updates swap in
- * place so a refresh never flickers.
- */
+// bones while the data is null then the bones fade out, a short empty beat, and the content fades and slides up into place, only the loading to loaded switch animates and later updates swap in place so a refresh never flickers
 @Composable
 fun <T : Any> RevealWhenLoaded(
     data: T?,
@@ -130,11 +123,7 @@ fun <T : Any> RevealWhenLoaded(
     }
 }
 
-/**
- * fades and slides an item up the first time it shows for [key]. [enabled] holds it hidden until
- * something else is ready (a screen transition settling, say) without losing the only-once part.
- * with [cascade], items that appear together take turns instead of all moving at once.
- */
+// fades and slides an item up the first time it shows for its key, skipping new reveal coroutines during active fling scroll when requested
 @Composable
 fun Modifier.revealOnAppear(
     key: String,
@@ -142,8 +131,18 @@ fun Modifier.revealOnAppear(
     enabled: Boolean = true,
     delayMillis: Int = 0,
     cascade: Boolean = false,
+    skipNow: (() -> Boolean)? = null,
 ): Modifier {
-    val alreadySeen = remember(key) { seenState.hasSeen(key) }
+    val alreadySeen = remember(key) {
+        if (seenState.hasSeen(key)) {
+            true
+        } else if (skipNow?.invoke() == true) {
+            seenState.markSeen(key)
+            true
+        } else {
+            false
+        }
+    }
     if (alreadySeen) return this
 
     val progress = remember(key) { Animatable(0f) }
@@ -165,10 +164,7 @@ fun Modifier.revealOnAppear(
     }
 }
 
-/**
- * hosts loading bones and runs one soft opacity wave down through them. the wave is read in the
- * draw pass only, so nothing recomposes while it loops.
- */
+// hosts loading bones and runs one soft opacity wave down through them, the wave is read in the draw pass only so nothing recomposes while it loops
 @Composable
 fun BonesHost(
     modifier: Modifier = Modifier,

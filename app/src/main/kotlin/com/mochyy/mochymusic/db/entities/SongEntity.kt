@@ -5,7 +5,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.music.innertube.YouTube
+import com.mochyy.mochymusic.backend.CatalogBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,14 +58,15 @@ data class SongEntity(
     val addedByLike: Boolean = false,
     // a local file's genre tag, "" once read from a file that has none, null until it's been read
     val genre: String? = null,
+    // the folder a local file sits in as "volume:relative/path", "" when it can't be told, null until it's been looked up
+    val localFolder: String? = null,
 ) {
     fun localToggleLike() = copy(
         liked = !liked,
         likedDate = if (!liked) LocalDateTime.now() else null,
     )
 
-    // Pure local state update: callers sync to YouTube through SyncUtils.likeSong so retries,
-    // offline queueing, YouTubeLikesMemory and import-exclusion rules stay consistent (no double-firing).
+    // pure local state update, callers sync to youtube throught the like song helper so retries, offline queueing, the likes memory and import exclusion rules stay consistent with no double firing
     fun toggleLike() = copy(
         liked = !liked,
         likedDate = if (!liked) LocalDateTime.now() else null,
@@ -84,7 +85,7 @@ data class SongEntity(
             CoroutineScope(Dispatchers.IO).launch {
 
                 val addToLibrary = inLibrary == null
-                YouTube.toggleSongLibrary(id, addToLibrary)
+                CatalogBackend.toggleSongLibrary(id, addToLibrary)
             }
         }
     }

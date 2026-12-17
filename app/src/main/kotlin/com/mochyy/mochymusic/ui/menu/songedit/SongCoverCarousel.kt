@@ -23,8 +23,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +56,8 @@ import com.mochyy.mochymusic.songedit.CoverPick
 import com.mochyy.mochymusic.songedit.CoverSources
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -108,7 +108,7 @@ internal fun SongCoverCarousel(state: SongEditState, modifier: Modifier = Modifi
         if (picked != null) pagerState.animateScrollToPage(CustomPage)
     }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage to picked }.collect { (page, uri) ->
+        snapshotFlow { Triple(pagerState.currentPage, picked, found.size) }.collect { (page, uri, _) ->
             state.cover = when (page) {
                 CustomPage -> uri?.let(CoverPick::Picture)
                 CurrentPage -> null
@@ -125,7 +125,7 @@ internal fun SongCoverCarousel(state: SongEditState, modifier: Modifier = Modifi
                 state = pagerState,
                 pageSize = PageSize.Fixed(card),
                 pageSpacing = 14.dp,
-                contentPadding = PaddingValues(horizontal = (maxWidth - card) / 2),
+                contentPadding = PaddingValues(horizontal = ((maxWidth - card) / 2).coerceAtLeast(0.dp)),
                 key = { page -> if (page < FixedPages) "fixed$page" else found.getOrNull(page - FixedPages)?.url ?: page },
                 modifier = Modifier.fillMaxWidth(),
             ) { page ->

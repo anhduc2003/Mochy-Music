@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
@@ -70,7 +71,41 @@ class CloudBackupManager @Inject constructor(
     /** every backup in the cloud, from any phone, newest first */
     suspend fun backups(): Result<List<CloudBackupFile>> = runCatching {
         val account = accounts.current() ?: throw CloudException(CloudProblem.SignedOut)
-        cloudFor(account).list().sortedByDescending { it.modifiedAt }
+        cloudFor(account).list().filter { BackupNames.isBackup(it.name) }.sortedByDescending { it.modifiedAt }
+    }
+
+    /** each away computer's uploads this phone hasn't taken yet, oldest first, since each one only holds what changed after the one before */
+    suspend fun takeComputerDrops(away: List<String>, apply: (computerId: String, changes: JSONObject) -> Unit) {
+        if (away.isEmpty()) return
+        val account = accounts.current() ?: return
+        val cloud = cloudFor(account)
+        val files = runCatching { cloud.list() }.onFailure { Timber.tag(Tag).w(it, "Couldn't list the cloud for computers") }.getOrNull() ?: return
+        val taken = context.getSharedPreferences(DropsPrefs, Context.MODE_PRIVATE)
+        for (id in away) {
+            val last = taken.getString(id, "").orEmpty()
+            val waiting = files.filter { ComputerDropNames.isFrom(it.name, id) && it.name > last }.sortedBy { it.name }
+            for (drop in waiting) {
+                if (!takeDrop(cloud, drop) { apply(id, it) }) break
+                taken.edit().putString(id, drop.name).apply()
+            }
+        }
+    }
+
+    // false when it couldn't be fetched or read, so the ones after it wait for the next try instead of landing out of order
+    private suspend fun takeDrop(cloud: BackupCloud, drop: CloudBackupFile, apply: (JSONObject) -> Unit): Boolean {
+        val file = File(workDir(), "computer-${System.nanoTime()}.json")
+        return try {
+            cloud.download(drop, file) {}
+            apply(JSONObject(file.readText()))
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag(Tag).w(e, "Couldn't take in a computer's upload")
+            false
+        } finally {
+            file.delete()
+        }
     }
 
     /** downloads and unpacks backup; once it's true the app has to restart to swap it in */
@@ -174,7 +209,15 @@ class CloudBackupManager @Inject constructor(
             Timber.tag(Tag).w(e, "Backup to the cloud failed")
             val problem = when (e) {
                 is CloudException -> e.problem
-                is TransferException -> CloudProblem.NoRoom
+                is TransferException -> {
+                    val isSpaceError = generateSequence<Throwable>(e) { it.cause }.any {
+                        val m = it.message.orEmpty()
+                        m.contains("ENOSPC", ignoreCase = true) ||
+                            m.contains("No space left", ignoreCase = true) ||
+                            m.contains("free space", ignoreCase = true)
+                    }
+                    if (isSpaceError) CloudProblem.NoRoom else CloudProblem.Busy
+                }
                 is IOException -> CloudProblem.Offline
                 else -> CloudProblem.Busy
             }
@@ -213,6 +256,14 @@ class CloudBackupManager @Inject constructor(
         CloudKind.Dropbox -> DropboxCloud(OAuthSession(OAuthApp.Dropbox, accounts))
         CloudKind.OneDrive -> OneDriveCloud(OAuthSession(OAuthApp.OneDrive, accounts))
         CloudKind.WebDav -> WebDavCloud(account)
+        CloudKind.GoogleDrive -> GoogleDriveCloud(context, account.name)
+    }
+
+    suspend fun connectGoogleDrive(email: String) {
+        val current = accounts.current()
+        if (current?.kind == CloudKind.GoogleDrive && current.name == email) return
+        forgetOldLogin()
+        accounts.save(CloudAccount(kind = CloudKind.GoogleDrive, name = email))
     }
 
     // a browser login being replaced is told to forget its token, so it doesn't linger on dropbox's side
@@ -228,6 +279,7 @@ class CloudBackupManager @Inject constructor(
 
     private companion object {
         const val Tag = "CloudBackup"
+        const val DropsPrefs = "cloud_computer_drops"
         val StampFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
     }
 }

@@ -56,7 +56,8 @@ import androidx.media3.common.Player
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.FlagshipTransportLayout
-import com.mochyy.mochymusic.extensions.toggleRepeatMode
+import com.mochyy.mochymusic.ui.component.HapticCue
+import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.tapOrHold
 import com.mochyy.mochymusic.ui.player.HoldFastFactor
 import com.mochyy.mochymusic.ui.player.HoldSlowFactor
@@ -213,7 +214,7 @@ fun FlagshipTransportRow(
                         RepeatButton(
                             repeatMode = transportState.repeatMode,
                             iconSize = DpSize(unit * RepeatIconWidth, unit * RepeatIconHeight),
-                            onClick = playerConnection.player::toggleRepeatMode,
+                            onClick = playerConnection::toggleRepeat,
                             description = stringResource(R.string.flagship_repeat),
                             touch = fiveOuterTouch,
                         )
@@ -264,6 +265,7 @@ private fun PlayButton(
     circleSize: Dp = 0.dp,
     touch: Dp = ButtonTouch,
 ) {
+    val haptics = LocalMochyHaptics.current
     val source = remember { MutableInteractionSource() }
     val press = pressScale(source)
     val glyph = rememberPlayGlyph(playing)
@@ -278,7 +280,10 @@ private fun PlayButton(
                 scaleX = s
                 scaleY = s
             }
-            .clickable(interactionSource = source, indication = RemoteFocus, onClick = onClick)
+            .clickable(interactionSource = source, indication = RemoteFocus) {
+                haptics.play(if (playing && !ended) HapticCue.PAUSE else HapticCue.PLAY)
+                onClick()
+            }
             .semantics {
                 contentDescription = description
                 role = Role.Button
@@ -336,6 +341,7 @@ private fun SkipButton(
     touch: Dp = ButtonTouch,
 ) {
     val scope = rememberCoroutineScope()
+    val haptics = LocalMochyHaptics.current
     val cycle = remember { SkipCycleState() }
     val source = remember { MutableInteractionSource() }
     val press = pressScale(source)
@@ -347,11 +353,12 @@ private fun SkipButton(
             kotlinx.coroutines.delay(holdPulseMs)
         }
     }
-    val badge by animateFloatAsState(
+    val badgeState = animateFloatAsState(
         targetValue = if (holding) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
         label = "flagshipHoldBadge",
     )
+    val showBadge by remember { androidx.compose.runtime.derivedStateOf { badgeState.value > 0.01f } }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -365,6 +372,7 @@ private fun SkipButton(
             .tapOrHold(
                 enabled = enabled,
                 onTap = {
+                    haptics.play(HapticCue.SKIP)
                     scope.launch { cycle.step() }
                     onClick()
                 },
@@ -388,7 +396,7 @@ private fun SkipButton(
                 .fillMaxSize()
                 .drawBehind { drawSkipGlyph(shapes, cycle.phase(), unit.toPx(), Color.White, backwards) },
         )
-        if (badge > 0.01f) {
+        if (showBadge) {
             Text(
                 text = holdLabel,
                 color = Color.Black,
@@ -397,11 +405,12 @@ private fun SkipButton(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .graphicsLayer {
-                        alpha = badge.coerceIn(0f, 1f)
-                        val s = 0.6f + 0.4f * badge
+                        val b = badgeState.value
+                        alpha = b.coerceIn(0f, 1f)
+                        val s = 0.6f + 0.4f * b
                         scaleX = s
                         scaleY = s
-                        translationY = -(4.dp.toPx() + 12.dp.toPx() * badge)
+                        translationY = -(4.dp.toPx() + 12.dp.toPx() * b)
                     }
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.92f))
@@ -421,6 +430,7 @@ private fun TenSecondsButton(
     touch: Dp = 56.dp,
 ) {
     val scope = rememberCoroutineScope()
+    val haptics = LocalMochyHaptics.current
     val spin = remember { Animatable(0f) }
     val source = remember { MutableInteractionSource() }
     val press = pressScale(source)
@@ -434,6 +444,7 @@ private fun TenSecondsButton(
                 scaleY = s
             }
             .clickable(interactionSource = source, indication = RemoteFocus) {
+                haptics.play(HapticCue.SKIP)
                 onClick()
                 scope.launch {
                     spin.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
@@ -469,6 +480,7 @@ private fun QueueButton(
     description: String,
     touch: Dp = 56.dp,
 ) {
+    val haptics = LocalMochyHaptics.current
     val source = remember { MutableInteractionSource() }
     val press = pressScale(source)
     val lit by animateFloatAsState(
@@ -485,7 +497,10 @@ private fun QueueButton(
                 scaleX = s
                 scaleY = s
             }
-            .clickable(interactionSource = source, indication = RemoteFocus, onClick = onClick)
+            .clickable(interactionSource = source, indication = RemoteFocus) {
+                haptics.play(HapticCue.TAP)
+                onClick()
+            }
             .semantics {
                 contentDescription = description
                 role = Role.Button
@@ -505,6 +520,7 @@ private fun RepeatButton(
     touch: Dp = 56.dp,
 ) {
     val scope = rememberCoroutineScope()
+    val haptics = LocalMochyHaptics.current
     val spin = remember { Animatable(0f) }
     val source = remember { MutableInteractionSource() }
     val press = pressScale(source)
@@ -514,11 +530,12 @@ private fun RepeatButton(
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "flagshipRepeatLit",
     )
-    val one by animateFloatAsState(
+    val oneState = animateFloatAsState(
         targetValue = if (repeatMode == Player.REPEAT_MODE_ONE) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
         label = "flagshipRepeatOne",
     )
+    val showOne by remember { androidx.compose.runtime.derivedStateOf { oneState.value > 0.01f } }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -529,6 +546,7 @@ private fun RepeatButton(
                 scaleY = s
             }
             .clickable(interactionSource = source, indication = RemoteFocus) {
+                haptics.play(if (repeatMode == Player.REPEAT_MODE_ONE) HapticCue.TOGGLE_OFF else HapticCue.TOGGLE_ON)
                 onClick()
                 scope.launch {
                     spin.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
@@ -542,7 +560,7 @@ private fun RepeatButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             RepeatIcon(iconSize, spin = { spin.value * 28f })
-            if (one > 0.01f) {
+            if (showOne) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -550,7 +568,7 @@ private fun RepeatButton(
                         .offset(x = 4.dp, y = 4.dp)
                         .size(13.dp)
                         .graphicsLayer {
-                            val s = one.coerceIn(0f, 1.2f)
+                            val s = oneState.value.coerceIn(0f, 1.2f)
                             alpha = s.coerceIn(0f, 1f)
                             scaleX = s
                             scaleY = s

@@ -2,9 +2,9 @@
 
 package com.mochyy.mochymusic.viewmodels
 
-import com.music.innertube.models.SongItem
-import com.music.innertube.models.YTItem
-import com.music.innertube.pages.HomePage
+import com.mochyy.mochymusic.module.catalog.HomePage
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.CatalogItem
 
 /**
  * The shelves in the order Home shows them when the app is running on Vietnam's feed: the ones
@@ -27,7 +27,7 @@ private fun HomePage.Section.readsVietnamese(): Boolean {
     return items.count { it.readsVietnamese() } * 2 >= items.size
 }
 
-private fun YTItem.readsVietnamese(): Boolean =
+private fun CatalogItem.readsVietnamese(): Boolean =
     looksVietnamese(title) || (this as? SongItem)?.artists?.any { looksVietnamese(it.name) } == true
 
 /**

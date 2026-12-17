@@ -1,15 +1,4 @@
-// SongCarousel.kt
-//
-// The songs in a row, the way every player style switches songs: the one playing, the song before
-// it to the left and the song after it to the right. A sideways swipe slides the row under the
-// finger one to one, like a picture pager, and letting go carries the flick's speed into the settle. A skip from
-// anywhere else (the buttons, the song ending, the queue) runs the row along the same way.
-//
-// Covers, records, titles and backgrounds all read their place from this one row, so they move as
-// one. Where the row is counts in steps, one per song moved through, and never resets: a song
-// changing in the middle of a slide changes nothing on screen. The song that was coming in is the
-// same slot (same composition, picture already loaded) now in the middle, and the row just carries
-// on to it.
+// the songs in a row the way every player style switches songs, the playing one with the song before on the left and after on the right, a swipe slides the row under the finger and a skip runs it along the same way, covers, records, titles and backgrounds all read their place from this one row so they move as one
 
 package com.mochyy.mochymusic.ui.player
 
@@ -53,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.sin
 
 /** One song in the row, [step] its place in it. */
 @Immutable
@@ -68,6 +58,11 @@ data class CarouselSong(
 
 /** The player's row, for everything inside it; null outside the player and on the selector's cards. */
 val LocalSongCarousel = staticCompositionLocalOf<SongCarousel?> { null }
+
+// a source swap's fade through a blur, as long as the audio's own fade into the new copy
+private const val SourceSwapMs = 600
+private const val SourceSwapFade = 0.3f
+private val SourceSwapBlur = 10.dp
 
 // how fast the row settles, critically damped like a picture pager: no bounce, a flick's speed carried straight in
 private const val SettleOmega = 18f
@@ -133,11 +128,7 @@ class SongCarousel internal constructor(private val scope: CoroutineScope) {
         return best
     }
 
-    /**
-     * How much of [slot] a crossfading background shows: the song left of where the row is drawn
-     * solid, the one right of it on top by how far the row has come. Slots drawn left to right
-     * that way blend into exactly the mix of the two, and never let anything behind show through.
-     */
+    // how much of a slot a crossfading background shows, the song left of the row drawn solid and the one right of it on top by how far the row has come, so the mix never lets anything behind show through
     fun crossfadeAlpha(slot: CarouselSong): Float {
         val lower = floor(position).toInt()
         val fraction = position - lower
@@ -151,6 +142,13 @@ class SongCarousel internal constructor(private val scope: CoroutineScope) {
     // ---- the queue ----
 
     private var playing: CarouselSong? = null
+
+    // the playing song handed to another player (a quality swap) comes back under a new queue id, read as the old one so it never slides or remounts
+    private var swappedUid: Pair<Int, Int>? = null
+    private val swapPulse = androidx.compose.animation.core.Animatable(1f)
+
+    /** 0 at rest, up to 1 and back as the playing song moves onto another copy of itself: its cover fades through a blur. Read while drawing. */
+    val sourceSwap: Float get() = sin(Math.PI * swapPulse.value).toFloat().coerceAtLeast(0f)
     private var previousUid: Int? = null
     private var nextUid: Int? = null
     private var queueIndex = -1
@@ -162,25 +160,35 @@ class SongCarousel internal constructor(private val scope: CoroutineScope) {
     private var lastQueue: QueueState? = null
     private var lastTrack: TrackInfo? = null
 
-    /**
-     * The queue as composition sees it. When the playing song changes, the row moves one step
-     * toward wherever the new song was in it, or one step either way for a jump. Idempotent, so
-     * composing twice changes nothing.
-     */
+    // the queue as composition sees it, when the playing song changes the row moves one step toward where the new song was or one step either way for a jump, idempotent so composing twice changes nothing
     internal fun onQueue(queue: QueueState, track: TrackInfo) {
         lastQueue = queue
         lastTrack = track
         val items = queue.items
         val index = queue.currentIndex
-        val now = if (index in items.indices) {
+        var now = if (index in items.indices) {
             songOf(items[index], step, track, current = true)
         } else {
             // no queue to read yet: the song the player says is on
             if (track.mediaId.isEmpty()) return
             CarouselSong(track.mediaId.hashCode(), track.mediaId, track.title, track.artist, track.album, track.thumbnailUrl, step)
         }
+        swappedUid?.let { (fresh, kept) -> if (now.uid == fresh) now = now.copy(uid = kept) }
         val last = playing
-        if (last != null && last.uid != now.uid) {
+        if (last != null && last.uid != now.uid && last.mediaId == now.mediaId && queueIndex < 0 && index >= 0) {
+            // initial queue arrival for the same song already shown from trackInfo: keep its uid in place without sliding or blurring
+            swappedUid = now.uid to last.uid
+            now = now.copy(uid = last.uid)
+        } else if (last != null && last.uid != now.uid && last.mediaId == now.mediaId && index == queueIndex) {
+            // the same song in the same place on a new player: it stays put and fades through a blur instead of sliding
+            swappedUid = now.uid to last.uid
+            now = now.copy(uid = last.uid)
+            scope.launch {
+                swapPulse.snapTo(0f)
+                swapPulse.animateTo(1f, androidx.compose.animation.core.tween(SourceSwapMs, easing = androidx.compose.animation.core.LinearEasing))
+            }
+        } else if (last != null && last.uid != now.uid) {
+            swappedUid = null
             // the song changed: a swipe's skip still waiting would be a second one, and a skip that was waiting on this is confirmed
             pendingSkip = null
             expectedStep = null
@@ -367,10 +375,7 @@ class SongCarousel internal constructor(private val scope: CoroutineScope) {
         dragging = true
     }
 
-    /**
-     * The finger is [travelledPx] from where it went down, on something [spacingPx] wide per song.
-     * Past the queue's ends the row only gives a little.
-     */
+    // the finger is this far from where it went down on something one spacing wide per song, past the queue's ends the row only gives a little
     fun dragTo(travelledPx: Float, spacingPx: Float, hasPrevious: Boolean, hasNext: Boolean) {
         if (!dragging || spacingPx <= 0f) return
         val base = restingStep()
@@ -444,10 +449,14 @@ class SongCarousel internal constructor(private val scope: CoroutineScope) {
 @Composable
 fun rememberSongCarousel(connection: PlayerConnection): SongCarousel {
     val scope = rememberCoroutineScope()
+    val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val carousel = remember(scope) { SongCarousel(scope) }
     SideEffect {
-        carousel.swipeSkip = { forward -> if (forward) connection.seekToNext() else connection.skipToPreviousSong() }
-        carousel.swipeChangesAfterMs = { connection.service.transport.skipDelayMs() }
+        carousel.swipeSkip = { forward ->
+            haptics.play(com.mochyy.mochymusic.ui.component.HapticCue.SKIP)
+            if (forward) connection.seekToNext() else connection.skipToPreviousSong()
+        }
+        carousel.swipeChangesAfterMs = { connection.skipDelayMs() }
     }
     SongCarouselFeed(carousel, connection)
     return carousel
@@ -463,10 +472,7 @@ private fun SongCarouselFeed(carousel: SongCarousel, connection: PlayerConnectio
     LaunchedEffect(carousel, carousel.step) { carousel.settle() }
 }
 
-/**
- * The slots worth drawing text for: the playing song, and a neighbour while it's on its way in or
- * out. Changes only when one joins or leaves, not on every frame of the slide.
- */
+// the slots worth drawing text for, the playing song and a neighbour while it's on its way in or out, changes only when one joins or leaves and not every frame of the slide
 @Composable
 fun rememberTextSlots(carousel: SongCarousel): List<CarouselSong> {
     val shown by remember(carousel) {
@@ -477,10 +483,7 @@ fun rememberTextSlots(carousel: SongCarousel): List<CarouselSong> {
     return shown
 }
 
-/**
- * A line of text riding the row: it travels part of its own width per song and is gone by about
- * two thirds of the way, so the leaving and arriving lines never sit on top of each other.
- */
+// a line of text riding the row, it travels part of its own width per song and is gone by about two thirds of the way so leaving and arriving lines never sit on top of each other
 fun Modifier.carouselText(carousel: SongCarousel, slot: CarouselSong): Modifier = graphicsLayer {
     val o = carousel.offsetOf(slot)
     translationX = o * size.width * TextTravel
@@ -490,14 +493,7 @@ fun Modifier.carouselText(carousel: SongCarousel, slot: CarouselSong): Modifier 
 private const val TextTravel = 0.75f
 private const val TextFade = 1.5f
 
-/**
- * Pictures riding the row, one per song, side by side and clipped to this box: the next one comes
- * in as this one goes. Each picture drifts a little slower than its page ([parallax]), which is
- * what makes it read as depth instead of a flat strip. Neighbours stay composed (their pictures
- * already loaded) but aren't drawn until they come into view.
- *
- * Without a [carousel] there's just [fallbackUrl], still.
- */
+// pictures riding the row one per song side by side and clipped to this box, each drifts a little slower than its page for depth, neighbours stay composed with pictures loaded but aren't drawn until they come into view, and without a carousel there's just the fallback url
 @Composable
 fun CarouselPictures(
     carousel: SongCarousel?,
@@ -505,16 +501,20 @@ fun CarouselPictures(
     modifier: Modifier = Modifier,
     parallax: Float = 0.3f,
     // with a shape each page is a card of its own that slides out whole, gap apart, instead of a picture moving inside one frame
-    cardShape: Shape? = null,
+    cardShape: ((Float) -> Shape)? = null,
     cardGap: Dp = 0.dp,
+    // optional visible page width and clip shape providers when the cover renders inside a larger fixed square layer
+    pageWidth: ((Float) -> Float)? = null,
+    pageClipShape: ((Float) -> Shape)? = null,
     picture: @Composable BoxScope.(url: String?, modifier: Modifier) -> Unit,
 ) {
-    Box(modifier = if (cardShape == null) modifier.clipToBounds() else modifier) {
+    Box(modifier = if (cardShape == null && pageClipShape == null) modifier.clipToBounds() else modifier) {
         val slots = carousel?.slots.orEmpty()
         if (carousel == null || slots.isEmpty()) {
             picture(fallbackUrl, Modifier.fillMaxSize())
             return@Box
         }
+        val activeShapeProvider = cardShape ?: pageClipShape
         for (slot in slots) {
             key(slot.uid) {
                 Box(
@@ -522,11 +522,12 @@ fun CarouselPictures(
                         .fillMaxSize()
                         .graphicsLayer {
                             val o = carousel.offsetOf(slot)
+                            val stepW = pageWidth?.invoke(size.width) ?: size.width
                             // off the row's visible part: kept, not drawn
                             alpha = if (abs(o) >= 1f) 0f else 1f
-                            translationX = o * (size.width + cardGap.toPx())
+                            translationX = o * (stepW + cardGap.toPx())
                             // each page shows only its own part of the row: unclipped, the parallax shift put a third of the next picture on screen the instant it came in
-                            if (cardShape != null) shape = cardShape
+                            if (activeShapeProvider != null) shape = activeShapeProvider(size.width)
                             clip = true
                         }
                 ) {
@@ -534,7 +535,14 @@ fun CarouselPictures(
                         slot.artworkUrl,
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { translationX = -carousel.offsetOf(slot) * size.width * parallax },
+                            .graphicsLayer {
+                                val stepW = pageWidth?.invoke(size.width) ?: size.width
+                                translationX = -carousel.offsetOf(slot) * stepW * parallax
+                                // the playing cover fades through a blur as its song moves to another copy, the blur only there while it moves
+                                val swap = if (slot.step == carousel.step) carousel.sourceSwap else 0f
+                                alpha = 1f - SourceSwapFade * swap
+                                renderEffect = blurEffectForRadius(swap * SourceSwapBlur.toPx())
+                            },
                     )
                 }
             }
@@ -542,10 +550,7 @@ fun CarouselPictures(
     }
 }
 
-/**
- * Backgrounds that crossfade along the row, one per song: dragging toward the next song fades its
- * background in by exactly how far the finger has gone. See [SongCarousel.crossfadeAlpha].
- */
+// backgrounds that crossfade along the row one per song, dragging toward the next sogn fades its background in by exactly how far the finger has gone
 @Composable
 fun CarouselCrossfade(
     carousel: SongCarousel?,

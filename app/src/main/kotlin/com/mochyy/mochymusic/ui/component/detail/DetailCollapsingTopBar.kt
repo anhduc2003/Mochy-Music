@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +54,8 @@ import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.stableStatusBarsPadding
 
 private val DetailCollapseEasing = androidx.compose.animation.core.CubicBezierEasing(0.59f, 0.53f, 0f, 1f)
@@ -138,10 +138,14 @@ fun DetailCollapsingTopBar(
     var barPositionInWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var slotBoundsInWindow by remember { mutableStateOf<Rect?>(null) }
 
+    val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { barPositionInWindow = it.positionInWindow() }
+            .onGloballyPositioned { coords ->
+                val p = coords.positionInWindow()
+                if (p != barPositionInWindow) barPositionInWindow = p
+            }
     ) {
         if (morphProgress > 0.01f) {
             ProgressiveGlassBackground(
@@ -149,8 +153,8 @@ fun DetailCollapsingTopBar(
                 maxBlurRadius = { 40f * morphProgress },
                 tint = backdropTint,
                 direction = BlurDirection.BottomToTop,
-
                 steps = 3,
+                obscured = { obscured.value },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(140.dp)
@@ -254,10 +258,13 @@ fun DetailCollapsingTopBar(
                             with(density) { currentRect.height.toDp() } + bleedMargin * 2,
                         )
                         .graphicsLayer {
-                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                            // DECAL is API 31: read only behind the check, or Android 11 and
-                            // older throw NoSuchFieldError here (no blur below 31 either way)
-                            renderEffect = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            val needsBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && motionBlurRadius > 0.5f
+                            compositingStrategy = if (needsBlur) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else {
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                            renderEffect = if (needsBlur) {
                                 com.mochyy.mochymusic.ui.component.BlurEffectCache.element(
                                     motionBlurRadius,
                                     android.graphics.Shader.TileMode.DECAL

@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,18 +64,15 @@ import com.mochyy.mochymusic.ui.screens.setup.onboarding.MarqueeStrip
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.Onb
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProfileIdCard
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.idCardName
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import kotlin.math.roundToInt
 
 /** the id card as the Mochy page draws it, for the morph copy that flies into the profile sheet */
 @Immutable
 data class CardLook(val username: String, val photo: Any?, val cardNumber: String, val joinedText: String)
 
-/**
- * Opens the profile sheet inside [PopupSheetState] out of the Mochy page's ID card.
- * Holding the card morphs it straight into the active profile's row inside the rising sheet, and
- * dismissing the sheet morphs it right back. Pushing Edit / Create / Delete onto the same
- * [PopupSheetState] makes the profile sheet recede cleanly behind them.
- */
+// opens the profile sheet inside the popup sheet state out of the mochy page's id card, holding the card morphs it straight into the active profile's row inside the rising sheet and dismissing the sheet morphs it right back, pushing edit, create or delete onto the same state makes the profile sheet recede cleanly behind them
 @Stable
 class ProfileSheetController {
     var isOpen by mutableStateOf(false)
@@ -167,17 +162,13 @@ class ProfileSheetController {
 
 val LocalProfileSheet = staticCompositionLocalOf { ProfileSheetController() }
 
-// the id card's own grey, which the sheet's rows share so the flying card never changes colour
-internal val ProfileRowSurface = Color(0xFF2F2F2F)
-private val CardStripColor = Color(0xFF1B1B1B)
-private val RowStripColor = Color(0xFF4F4F4F)
-private val CardCorner = 22.dp
+// the id card's own charcoal, which the sheet's rows share so the flying card never changes colour
+internal val ProfileRowSurface = Color(0xFF171717)
+private val CardStripColor = Color(0xFF222222)
+private val RowStripColor = Color(0xFF383838)
+private val CardCorner = 24.dp
 
-/**
- * Overlay drawn above [PopupSheetHost] while the profile sheet opens or closes: morphs the Mochy
- * page's ID card (frame, circular photo, username, right strip, and 3D lean) straight into the
- * active profile's row inside the sheet, and plays the reverse when the sheet dismisses.
- */
+// overlay drawn above the popup host whlie the profile sheet opens or closes, it morphs the mochy page's id card with its frame, circular photo, username, right strip and 3d lean straight into the active profile's row inside the sheet and plays the reverse when the sheet dismisses
 @Composable
 fun ProfileSheetHost(controller: ProfileSheetController) {
     if (!controller.isOpen) return
@@ -205,7 +196,7 @@ private fun FlyingCard(controller: ProfileSheetController, origin: OriginHolder)
     val fromWidthDp = with(density) { from.width.toDp() }
     val fromHeightDp = with(density) { from.height.toDp() }
     val unitDp = fromWidthDp / 332f
-    val cardStripWidthPx = with(density) { (unitDp * 40f).toPx() }
+    val cardStripWidthPx = with(density) { (unitDp * 42f).toPx() }
     val rowStripWidthPx = with(density) { 22.dp.toPx() }
     val rowPhotoSizePx = with(density) { 50.dp.toPx() }
     val rowPhotoLeftPx = with(density) { 16.dp.toPx() }
@@ -213,18 +204,18 @@ private fun FlyingCard(controller: ProfileSheetController, origin: OriginHolder)
 
     val cardPhotoFallback = remember(from, density) {
         with(density) {
-            val s = (unitDp * 96f).toPx()
+            val s = (unitDp * 84f).toPx()
             Rect(
-                offset = Offset((unitDp * 22f).toPx(), (from.height - s) / 2f + (unitDp * 6f).toPx()),
+                offset = Offset((unitDp * 20f).toPx(), (from.height - s) / 2f + (unitDp * 4f).toPx()),
                 size = Size(s, s),
             )
         }
     }
     val photoFrom = controller.cardPhotoLocal ?: cardPhotoFallback
     val nameFrom = controller.cardNameLocal ?: with(density) {
-        Offset(photoFrom.right + (unitDp * 18f).toPx(), from.height * 0.48f)
+        Offset(photoFrom.right + (unitDp * 16f).toPx(), from.height * 0.44f)
     }
-    val cardNameScale = (unitDp.value * 21f / 16f).coerceIn(0.85f, 2f)
+    val cardNameScale = (unitDp.value * 26f / 16f).coerceIn(0.85f, 2.2f)
     val displayName = active?.name?.ifBlank { look.username } ?: look.username
     val cardDisplayName = idCardName(displayName)
     val rowDisplayName = displayName.ifBlank { stringResource(R.string.profiles_unnamed) }
@@ -317,18 +308,20 @@ private fun FlyingCard(controller: ProfileSheetController, origin: OriginHolder)
                     .graphicsLayer { alpha = (1f - progress() * 2.3f).coerceIn(0f, 1f) },
             ) {
                 MarqueeStrip(
-                    text = stringResource(R.string.onb_card_of_name, cardDisplayName),
-                    color = Color(0xFF8A8A8A),
+                    text = "MOCHY",
+                    color = Color(0xFFDCDCDC),
                     background = Color.Transparent,
-                    fontSizeSp = unitDp.value * 17f,
+                    fontSizeSp = unitDp.value * 16.5f,
                     running = { false },
+                    separator = "   ",
+                    upright = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
 
         // 3) Morphing circular avatar: glides & shrinks smoothly from the card's circle to the row's 50dp circle
-        val avatarPicture = look.photo ?: active?.avatarPath?.let { "file://$it" }
+        val avatarPicture = look.photo ?: active?.avatarPath?.let { if (it.contains("://")) it else "file://$it" }
         val avatarLetter = displayName.trim().take(1).uppercase()
         Box(
             contentAlignment = Alignment.Center,

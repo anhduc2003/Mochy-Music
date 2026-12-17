@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,8 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +49,9 @@ import com.mochyy.mochymusic.eq.MaxSpeed
 import com.mochyy.mochymusic.eq.MinSpeed
 import com.mochyy.mochymusic.eq.ReverbPresets
 import com.mochyy.mochymusic.eq.audio.SpatialMode
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.AudioLabViewModel
 import kotlinx.coroutines.Dispatchers
@@ -64,19 +66,11 @@ fun AudioFxScreen(
     viewModel: AudioLabViewModel = hiltViewModel(),
 ) {
     ListenToAudio()
-    val reverb by viewModel.reverb.collectAsState()
-    val loudness by viewModel.loudness.collectAsState()
-    val spatial by viewModel.spatial.collectAsState()
-    val eightD by viewModel.eightD.collectAsState()
-    val playback by viewModel.playback.collectAsState()
-    val volume by viewModel.volume.collectAsState()
-    val stage by viewModel.stage.collectAsState()
-    val effects = activeEffects(reverb, loudness, spatial, eightD, playback, volume, stage)
 
     AudioLabPage(
         title = LabTitle(stringResource(R.string.fx_title_audio), "FX", firstSize = 40.sp, secondSize = 84.sp, firstDim = true),
         onBack = { navController.navigateUp() },
-        art = { hidden -> FxCardStack(effects, hidden) },
+        art = { hidden -> FxHeaderArt(viewModel, hidden) },
     ) {
         FxPresetsSection(viewModel)
         Spacer(Modifier.height(24.dp))
@@ -101,8 +95,25 @@ fun AudioFxScreen(
         VolumeCard(viewModel)
     }
 }
+/**gagal kau wok gagal udah turun aja wowok anjingggg negara kontollll */
 
-/** the shape every effect takes: picture, switch, then its options */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.FxHeaderArt(
+    viewModel: AudioLabViewModel,
+    hidden: androidx.compose.runtime.State<Boolean>,
+) {
+    val reverb by viewModel.reverb.collectAsState()
+    val loudness by viewModel.loudness.collectAsState()
+    val spatial by viewModel.spatial.collectAsState()
+    val eightD by viewModel.eightD.collectAsState()
+    val playback by viewModel.playback.collectAsState()
+    val volume by viewModel.volume.collectAsState()
+    val stage by viewModel.stage.collectAsState()
+    val (normalize) = rememberPreference(AudioNormalizationKey, defaultValue = true)
+    val effects = activeEffects(reverb, loudness, spatial, eightD, playback, volume, stage, normalize = normalize)
+    FxCardStack(effects, hidden)
+}
+
 @Composable
 internal fun EffectCard(
     picture: @Composable () -> Unit,
@@ -125,7 +136,7 @@ internal fun EffectCard(
 
 internal fun pct(v: Float) = "${(v * 100).roundToInt()}%"
 
-// ---- loudness ------------------------------------------------------------------------------
+// loudness
 
 @Composable
 private fun LoudnessCard(viewModel: AudioLabViewModel) {
@@ -134,8 +145,8 @@ private fun LoudnessCard(viewModel: AudioLabViewModel) {
     EffectCard(
         picture = { LoudnessPicture(loudness, viewModel.fx) },
         header = {
-            LabToggleRow(stringResource(R.string.fx_loudness_title), stringResource(R.string.fx_loudness_sub), loudness.enabled,
-                { on -> viewModel.updateLoudness { it.copy(enabled = on) } }, highlightKey = "Loudness")
+            LabToggleRow(stringResource(R.string.fx_loudness_title), checked = loudness.enabled,
+                onCheckedChange = { on -> viewModel.updateLoudness { it.copy(enabled = on) } }, highlightKey = "Loudness")
         },
         expanded = loudness.enabled,
         options = {
@@ -180,7 +191,6 @@ private fun LoudnessCard(viewModel: AudioLabViewModel) {
             Spacer(Modifier.height(6.dp))
             LabToggleRow(
                 title = stringResource(R.string.audio_normalization),
-                subtitle = stringResource(R.string.fx_even_out_sub),
                 checked = normalize,
                 onCheckedChange = onNormalize,
                 highlightKey = "Audio Normalization",
@@ -216,7 +226,7 @@ private fun LoudnessCard(viewModel: AudioLabViewModel) {
     )
 }
 
-// ---- spatial -------------------------------------------------------------------------------
+// spatial shi
 
 private class CrossfeedLevel(val key: String, @StringRes val label: Int, val cutoff: Float, val feed: Float)
 
@@ -233,8 +243,8 @@ private fun SpatialCard(viewModel: AudioLabViewModel) {
     EffectCard(
         picture = { SpatialPicture(spatial) },
         header = {
-            LabToggleRow(stringResource(R.string.fx_spatial_title), stringResource(R.string.fx_spatial_sub), spatial.enabled,
-                { on -> viewModel.updateSpatial { it.copy(enabled = on) } }, highlightKey = "Spatial audio")
+            LabToggleRow(stringResource(R.string.fx_spatial_title), checked = spatial.enabled,
+                onCheckedChange = { on -> viewModel.updateSpatial { it.copy(enabled = on) } }, highlightKey = "Spatial audio")
         },
         expanded = spatial.enabled,
         options = {
@@ -298,7 +308,6 @@ private fun MonoCard(viewModel: AudioLabViewModel) {
     LabCard(padding = 10.dp) {
         LabToggleRow(
             title = stringResource(R.string.fx_mono_title),
-            subtitle = stringResource(R.string.fx_mono_sub),
             checked = spatial.mono,
             onCheckedChange = { on -> viewModel.updateSpatial { it.copy(mono = on) } },
             leadingDot = true,
@@ -320,7 +329,6 @@ private fun AtmosCard(viewModel: AudioLabViewModel) {
         header = {
             LabToggleRow(
                 title = stringResource(R.string.fx_atmos_title),
-                subtitle = stringResource(R.string.fx_atmos_sub),
                 checked = spatial.surround,
                 onCheckedChange = { on -> viewModel.updateSpatial { it.copy(surround = on) } },
                 highlightKey = "Dolby Atmos",
@@ -394,6 +402,23 @@ private val SpeedPresets = listOf(
 private fun SpeedCard(viewModel: AudioLabViewModel) {
     val playback by viewModel.playback.collectAsState()
     val reverb by viewModel.reverb.collectAsState()
+    // a preset can open or close the reverb card above (slowed + reverb), so for a moment after a tap the page scrolls along to keep this card where it was
+    val settingsScroll = com.mochyy.mochymusic.ui.component.LocalSettingsScroll.current
+    val anchor = remember { SpeedCardAnchor() }
+    Box(
+        Modifier.onGloballyPositioned { coords ->
+            val y = coords.positionInRoot().y
+            val scroll = settingsScroll?.state
+            if (scroll != null && !scroll.isScrollInProgress && android.os.SystemClock.uptimeMillis() < anchor.holdUntil) {
+                val drift = y - anchor.y
+                if (kotlin.math.abs(drift) >= 1f) {
+                    scroll.dispatchRawDelta(drift)
+                    return@onGloballyPositioned
+                }
+            }
+            anchor.y = y
+        },
+    ) {
     EffectCard(
         picture = { SpeedPicture(playback) },
         header = {
@@ -427,6 +452,7 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
                     }?.key
                 },
                 onSelect = { key ->
+                    anchor.holdUntil = android.os.SystemClock.uptimeMillis() + SpeedAnchorHoldMs
                     val p = SpeedPresets.first { it.key == key }
                     viewModel.updatePlayback { it.copy(speed = p.speed, preservePitch = p.preservePitch, pitchSemitones = 0f) }
                     if (p.withReverb) {
@@ -446,8 +472,8 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
                     { v -> viewModel.updatePlayback { it.copy(speed = (10f.pow(v) * 100).roundToInt() / 100f) } },
                     log10(MinSpeed)..log10(MaxSpeed),
                 )
-                LabToggleRow(stringResource(R.string.fx_preserve_pitch), stringResource(R.string.fx_preserve_pitch_sub), playback.preservePitch,
-                    { on -> viewModel.updatePlayback { it.copy(preservePitch = on) } })
+                LabToggleRow(stringResource(R.string.fx_preserve_pitch), checked = playback.preservePitch,
+                    onCheckedChange = { on -> viewModel.updatePlayback { it.copy(preservePitch = on) } })
                 LabCollapsible(playback.preservePitch) {
                     LabSlider(
                         stringResource(R.string.fx_pitch),
@@ -466,7 +492,17 @@ private fun SpeedCard(viewModel: AudioLabViewModel) {
             }
         },
     )
+    }
 }
+
+// where the speed card sat and until when it's held there, kept off the snapshot so holding it never recomposes
+private class SpeedCardAnchor {
+    var y = 0f
+    var holdUntil = 0L
+}
+
+// a bit longer than the reverb card's open or close spring
+private const val SpeedAnchorHoldMs = 900L
 
 @Composable
 private fun StepButton(label: String, onClick: () -> Unit) {
@@ -495,8 +531,8 @@ private fun VolumeCard(viewModel: AudioLabViewModel) {
     EffectCard(
         picture = { VolumeCurvePicture(volume, playerVolume?.value ?: 0.6f) },
         header = {
-            LabToggleRow(stringResource(R.string.fx_volume_title), stringResource(R.string.fx_volume_sub), volume.enabled,
-                { on -> viewModel.updateVolume { it.copy(enabled = on) } }, highlightKey = "Exponential volume")
+            LabToggleRow(stringResource(R.string.fx_volume_title), checked = volume.enabled,
+                onCheckedChange = { on -> viewModel.updateVolume { it.copy(enabled = on) } }, highlightKey = "Exponential volume")
         },
         expanded = volume.enabled,
         options = {

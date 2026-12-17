@@ -1,4 +1,4 @@
-// modules that bring their own code in a zip: only an apk signed with mochy's own key gets in, it's copied into the app's files, and its code runs behind the bridge (docs/notes/modules.md)
+// modules that bring their own code in a zip: an apk signed with mochy's own key gets in, one signed by anyone else only while security & privacy allows it, it's copied into the app's files, and its code runs behind the bridge (docs/notes/modules.md)
 
 package com.mochyy.mochymusic.modules.code
 
@@ -25,8 +25,8 @@ import java.util.zip.ZipInputStream
 
 internal object CodeModules {
 
-    /** a module running from its zip's code, and the folder that code sits in */
-    class Loaded(val module: BridgedModule, val folder: String)
+    /** a module running from its zip's code, the folder that code sits in, and whether it's signed like mochy */
+    class Loaded(val module: BridgedModule, val folder: String, val verified: Boolean)
 
     /** copies the apk at [path] in the zip out to the cache to be checked; null when it isn't there or is too big */
     fun extract(context: Context, uri: Uri, path: String): File? {
@@ -44,11 +44,25 @@ internal object CodeModules {
         return null
     }
 
-    /** true when the apk is signed with exactly the keys this copy of mochy is signed with */
+    /** true when the apk is signed with exactly the keys this copy of mochy is signed with, or with mochy's release key */
     fun signedLikeMochy(context: Context, apk: File): Boolean =
         signedLikeMochy(context, context.packageManager.getPackageArchiveInfo(apk.path, SignatureFlags))
 
-    fun install(context: Context, key: String, apk: File, expectedId: String? = null): Loaded? {
+    /** sha-256 certificate fingerprints of an apk on disk, empty when unsigned or unreadable */
+    fun signerFingerprints(context: Context, apk: File): Set<String> =
+        signers(context.packageManager.getPackageArchiveInfo(apk.path, SignatureFlags))
+
+    /** unpacks matching abi native libraries from a pack apk next to it, marking them read-only */
+    fun unpackNativeLibs(apk: File, dir: File): File? = nativeLibs(apk, dir)
+
+    fun install(
+        context: Context,
+        key: String,
+        apk: File,
+        expectedId: String? = null,
+        allowUnverified: Boolean = false,
+        allowId: (String) -> Boolean = { true },
+    ): Loaded? {
         val stamp = System.currentTimeMillis().toString()
         val segment = safe(key)
         val folder = "$segment/$stamp"
@@ -59,8 +73,8 @@ internal object CodeModules {
             apk.copyTo(target, overwrite = true)
             apk.delete()
         }
-        val loaded = load(context, folder)
-        if (loaded == null || (expectedId != null && loaded.module.info.id != expectedId)) {
+        val loaded = load(context, folder, allowUnverified)
+        if (loaded == null || (expectedId != null && loaded.module.info.id != expectedId) || !allowId(loaded.module.info.id)) {
             loaded?.module?.close()
             dir.deleteRecursively()
             return null
@@ -68,7 +82,8 @@ internal object CodeModules {
         return loaded
     }
 
-    fun load(context: Context, folder: String): Loaded? = runCatching {
+    // code signed with someone else's key only starts while the person has allowed it in security & privacy
+    fun load(context: Context, folder: String, allowUnverified: Boolean = false): Loaded? = runCatching {
         val parts = folder.split('/')
         if (parts.size != 2) return null
         val dir = ModuleSanitizer.safeChild(root(context), parts[0], parts[1]) ?: return null
@@ -76,7 +91,8 @@ internal object CodeModules {
         if (!apk.isFile) return null
         apk.setReadOnly()
         val info = context.packageManager.getPackageArchiveInfo(apk.path, SignatureFlags or PackageManager.GET_META_DATA)
-        if (!signedLikeMochy(context, info)) {
+        val verified = signedLikeMochy(context, info)
+        if (!verified && !allowUnverified) {
             Timber.tag(Tag).w("Skipping the module in $folder: not signed like Mochy")
             return null
         }
@@ -89,7 +105,7 @@ internal object CodeModules {
             opened.close()
             return null
         }
-        Loaded(opened, folder)
+        Loaded(opened, folder, verified)
     }.onFailure { Timber.tag(Tag).w(it, "Couldn't start the module in $folder") }.getOrNull()
 
     /** the folder this phone's copy of the module's native libraries sits in, null when it brought none */
@@ -119,7 +135,9 @@ internal object CodeModules {
 
     private fun signedLikeMochy(context: Context, theirs: PackageInfo?): Boolean {
         val own = signers(context.packageManager.getPackageInfo(context.packageName, SignatureFlags))
-        return own.isNotEmpty() && own == signers(theirs)
+        val pack = signers(theirs)
+        // official packs are signed with the release key, so a debug build on the mac's own key still runs them as mochy's own
+        return own.isNotEmpty() && (own == pack || pack == setOf(ReleaseCertSha256))
     }
 
     // the certificates it's signed with right now, as fingerprints
@@ -180,6 +198,9 @@ internal object CodeModules {
     private val SignatureFlags = PackageManager.GET_SIGNATURES or (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0)
 
     private const val Tag = "CodeModules"
+
+    // sha-256 of mochy's release certificate, the same pin the release workflow checks the apk against
+    private const val ReleaseCertSha256 = "76660fe9afde54a5850c1ea32753d3d49e9f5667dc7af09feaa1fd823de7da6a"
     private const val ApkName = "module.apk"
     private const val MaxZipEntries = 200
     // a module's code with its native libraries is a few megabytes, far past this is something else

@@ -19,11 +19,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.ui.theme.LookShapes
+import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.utils.smoothFrames
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -77,6 +80,12 @@ internal class NavPillState(initial: Int) {
         return ChromePill(rect.translate(rowPadding, 0f), shown.value, lift.value)
     }
 
+    /** how much the lifted lens sits over tab [index], 0 to 1, for a tab that lights up under it; read while drawing */
+    fun hoverOver(index: Int): Float {
+        val middle = (start.value + end.value) / 2f
+        return (1f - kotlin.math.abs(middle - index)).coerceIn(0f, 1f) * lift.value
+    }
+
     // the new tab's page is built on the frame the pill is moving, so its springs run on capped frames and glide through that instead of jumping
     suspend fun moveTo(target: Float) = smoothFrames {
         val movingRight = target > (start.value + end.value) / 2f
@@ -113,18 +122,39 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
     val lift = pill.lift.value
     // lifted, it swells a little past its slot and brightens, as if it rose off the bar
     val grow = lift * 3.dp.toPx()
+    val corner = if (LookShapes.square) 0f else rect.height / 2f + grow
+    val line = LookTheme.line
+    val width = LookTheme.outline.toPx()
+    if (line != null && width > 0f) {
+        // a theme that draws things as lines gets the lit tab as a box round it, kept inside so the bar's clip can't shave it
+        drawRoundRect(
+            color = line,
+            topLeft = Offset(rect.left - grow + width / 2f, rect.top - grow + width / 2f),
+            size = Size(rect.width + grow * 2f - width, rect.height + grow * 2f - width),
+            cornerRadius = CornerRadius(corner),
+            style = Stroke(width),
+            alpha = pill.shown.value,
+        )
+        return@drawBehind
+    }
     drawRoundRect(
         color = ChromeHighlightColor.copy(alpha = ChromeHighlightColor.alpha * (1f + 0.7f * lift)),
         topLeft = Offset(rect.left - grow, rect.top - grow),
         size = Size(rect.width + grow * 2f, rect.height + grow * 2f),
-        cornerRadius = CornerRadius(rect.height / 2f + grow),
+        cornerRadius = CornerRadius(corner),
         alpha = pill.shown.value,
     )
 }
 
 // a finger on the bar lifts the pill under it; a sideways drag takes over from the tabs and picks the tab it ends on, a plain tap stays the tab's own
-private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedIndex: () -> Int, onPick: (Int) -> Unit): Modifier =
-    pointerInput(pill, tabCount) {
+private fun Modifier.navPillGesture(
+    pill: NavPillState,
+    tabCount: Int,
+    selectedIndex: () -> Int,
+    haptics: MochyHaptics,
+    onPick: (Int) -> Unit,
+): Modifier =
+    pointerInput(pill, tabCount, haptics) {
         if (tabCount == 0) return@pointerInput
         coroutineScope {
             awaitEachGesture {
@@ -136,23 +166,34 @@ private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedI
                 var dragging = false
                 var travel = 0f
                 var x = down.position.x
+                var hoveredTab = tabAt(x).roundToInt()
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) break
                     travel += change.positionChange().x
                     x = change.position.x
-                    if (!dragging && abs(travel) > viewConfiguration.touchSlop) dragging = true
+                    if (!dragging && abs(travel) > viewConfiguration.touchSlop) {
+                        dragging = true
+                        haptics.play(HapticCue.TICK)
+                    }
                     if (dragging) {
                         // taking the moves here cancels the tab's own press, so a drag never also taps the tab it started on
                         change.consume()
-                        launch { pill.moveTo(tabAt(x)) }
+                        val pos = tabAt(x)
+                        val over = pos.roundToInt()
+                        if (over != hoveredTab) {
+                            hoveredTab = over
+                            haptics.play(HapticCue.TICK)
+                        }
+                        launch { pill.moveTo(pos) }
                     }
                 }
                 launch { smoothFrames { pill.lift.animateTo(0f, PillSettle) } }
                 val target = tabAt(x).roundToInt()
                 launch { pill.moveTo(target.toFloat()) }
                 if (dragging) {
+                    haptics.play(HapticCue.TAP)
                     onPick(target)
                 } else {
                     launch {
@@ -170,5 +211,6 @@ private fun Modifier.navPillGesture(pill: NavPillState, tabCount: Int, selectedI
 internal fun Modifier.navPillDrag(pill: NavPillState, tabCount: Int, selectedIndex: Int, onPick: (Int) -> Unit): Modifier {
     val lit by rememberUpdatedState(selectedIndex)
     val pick by rememberUpdatedState(onPick)
-    return navPillGesture(pill, tabCount, { lit }) { pick(it) }
+    val haptics = LocalMochyHaptics.current
+    return navPillGesture(pill, tabCount, { lit }, haptics) { pick(it) }
 }

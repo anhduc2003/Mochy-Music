@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,7 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -80,11 +78,11 @@ import androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING
 import androidx.media3.exoplayer.offline.Download.STATE_QUEUED
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.music.innertube.models.AlbumItem
-import com.music.innertube.models.ArtistItem
-import com.music.innertube.models.PlaylistItem
-import com.music.innertube.models.SongItem
-import com.music.innertube.models.YTItem
+import com.mochyy.mochymusic.module.catalog.AlbumItem
+import com.mochyy.mochymusic.module.catalog.ArtistItem
+import com.mochyy.mochymusic.module.catalog.PlaylistItem
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.CatalogItem
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.LocalDownloadUtil
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -102,6 +100,9 @@ import com.mochyy.mochymusic.db.entities.Playlist
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.models.MediaMetadata
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.joinByBullet
 import com.mochyy.mochymusic.utils.makeTimeString
@@ -114,8 +115,8 @@ import kotlinx.coroutines.launch
 const val ActiveBoxAlpha = 0.6f
 
 val DefaultListContentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp)
-private val ListThumbnailShape = RoundedCornerShape(ThumbnailCornerRadius)
-private val GridThumbnailShape = RoundedCornerShape(com.mochyy.mochymusic.constants.GridThumbnailCornerRadius)
+private val ListThumbnailShape by squarable { RoundedCornerShape(ThumbnailCornerRadius) }
+private val GridThumbnailShape by squarable { RoundedCornerShape(com.mochyy.mochymusic.constants.GridThumbnailCornerRadius) }
 private val PlaylistQuadAlignments = listOf(
     Alignment.TopStart,
     Alignment.TopEnd,
@@ -123,7 +124,7 @@ private val PlaylistQuadAlignments = listOf(
     Alignment.BottomEnd,
 )
 
-// caps decode size for both online urls and local file/content covers so fast scrolling never decodes full-res art
+// caps decode size for both online urls and local file covers so scrolling never decodes full-res art
 @Composable
 private fun rememberThumbnailRequest(url: String?, sizePx: Int): Any? {
     if (url == null) return null
@@ -144,10 +145,10 @@ private fun DownloadBadge(songId: String, downloadState: Int?) {
         Icon.Download(downloadState)
     } else {
         val downloadUtil = LocalDownloadUtil.current
-        val download by remember(downloadUtil, songId) {
-            downloadUtil.getDownload(songId)
-        }.collectAsState(initial = null)
-        Icon.Download(download?.state)
+        val state by remember(downloadUtil, songId) {
+            derivedStateOf { downloadUtil.downloadStates[songId] }
+        }
+        Icon.Download(state)
     }
 }
 
@@ -159,11 +160,12 @@ fun currentGridThumbnailHeight(): Dp {
 
 val LocalGridItemPadding = compositionLocalOf { 12.dp }
 
+// non-inline so compose can skip unchanged list rows during scrolling and playback updates
 @Composable
-inline fun ListItem(
+fun ListItem(
     modifier: Modifier = Modifier,
     title: String,
-    noinline subtitle: (@Composable RowScope.() -> Unit)? = null,
+    subtitle: (@Composable RowScope.() -> Unit)? = null,
     thumbnailContent: @Composable () -> Unit,
     trailingContent: @Composable RowScope.() -> Unit = {},
     isSelected: Boolean? = false,
@@ -325,7 +327,7 @@ fun GridItem(
     title: @Composable () -> Unit,
     subtitle: @Composable () -> Unit,
     badges: @Composable RowScope.() -> Unit = {},
-    thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
+    thumbnailContent: @Composable BoxScope.() -> Unit,
     thumbnailRatio: Float = 1f,
     fillMaxWidth: Boolean = false,
 ) {
@@ -342,7 +344,8 @@ fun GridItem(
                 .width(gridHeight * thumbnailRatio)
         }
     ) {
-        BoxWithConstraints(
+        // plain box avoids paying a subcompose layout pass on every grid card during scrolling
+        Box(
             contentAlignment = Alignment.Center,
             modifier = if (fillMaxWidth) {
                 Modifier.fillMaxWidth()
@@ -372,7 +375,7 @@ fun GridItem(
     title: String,
     subtitle: String,
     badges: @Composable RowScope.() -> Unit = {},
-    thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
+    thumbnailContent: @Composable BoxScope.() -> Unit,
     thumbnailRatio: Float = 1f,
     fillMaxWidth: Boolean = false,
 ) = GridItem(
@@ -397,6 +400,7 @@ fun GridItem(
             overflow = TextOverflow.Ellipsis,
         )
     },
+    badges = badges,
     thumbnailContent = thumbnailContent,
     thumbnailRatio = thumbnailRatio,
     fillMaxWidth = fillMaxWidth
@@ -578,7 +582,7 @@ fun ArtistListItem(
         AsyncImage(
             model = rememberThumbnailRequest(artist.artist.thumbnailUrl, 256),
             contentDescription = null,
-            modifier = Modifier
+            modifier = Modifier.lookCover()
                 .size(ListThumbnailSize)
                 .clip(CircleShape),
         )
@@ -607,7 +611,7 @@ fun ArtistGridItem(
             model = artist.artist.thumbnailUrl?.resize(544, 544),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
+            modifier = Modifier.lookCover()
                 .fillMaxSize()
                 .clip(CircleShape)
         )
@@ -836,41 +840,42 @@ fun PlaylistGridItem(
     },
     badges = badges,
     thumbnailContent = {
-        val width = maxWidth
-        if (playlist.playlist.name == stringResource(R.string.liked)) {
-            LikedSongsThumbnail(size = width, modifier = Modifier.homeSharedElement(sharedElementKey, ThumbnailCornerRadius))
-        } else {
-            PlaylistThumbnail(
-                thumbnails = playlist.thumbnails,
-                size = width,
-                modifier = Modifier.homeSharedElement(
-                    sharedElementKey,
-                    com.mochyy.mochymusic.constants.GridThumbnailCornerRadius,
-                    coverUrl = playlist.thumbnails.firstOrNull(),
-                ),
-                placeHolder = {
-                val painter = when (playlist.playlist.name) {
-                    stringResource(R.string.liked) -> R.drawable.favorite_border
-                    stringResource(R.string.offline) -> R.drawable.offline
-                    stringResource(R.string.cached_playlist) -> R.drawable.cached
-
-                    stringResource(R.string.uploaded_playlist) -> R.drawable.backup
-                    else -> if (autoPlaylist) R.drawable.trending_up else R.drawable.queue_music
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        painter = painterResource(painter),
-                        contentDescription = null,
-                        tint = LocalContentColor.current.copy(alpha = 0.8f),
-                        modifier = Modifier.size(width / 2)
-                    )
-                }
-            },
-            shape = RoundedCornerShape(com.mochyy.mochymusic.constants.GridThumbnailCornerRadius)
-        )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val width = maxWidth
+            if (playlist.playlist.name == stringResource(R.string.liked)) {
+                LikedSongsThumbnail(size = width, modifier = Modifier.homeSharedElement(sharedElementKey, ThumbnailCornerRadius))
+            } else {
+                PlaylistThumbnail(
+                    thumbnails = playlist.thumbnails,
+                    size = width,
+                    modifier = Modifier.homeSharedElement(
+                        sharedElementKey,
+                        com.mochyy.mochymusic.constants.GridThumbnailCornerRadius,
+                        coverUrl = playlist.thumbnails.firstOrNull(),
+                    ),
+                    placeHolder = {
+                        val painter = when (playlist.playlist.name) {
+                            stringResource(R.string.liked) -> R.drawable.favorite_border
+                            stringResource(R.string.offline) -> R.drawable.offline
+                            stringResource(R.string.cached_playlist) -> R.drawable.cached
+                            stringResource(R.string.uploaded_playlist) -> R.drawable.backup
+                            else -> if (autoPlaylist) R.drawable.trending_up else R.drawable.queue_music
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                painter = painterResource(painter),
+                                contentDescription = null,
+                                tint = LocalContentColor.current.copy(alpha = 0.8f),
+                                modifier = Modifier.size(width / 2)
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(com.mochyy.mochymusic.constants.GridThumbnailCornerRadius)
+                )
+            }
         }
     },
     fillMaxWidth = fillMaxWidth,
@@ -930,7 +935,7 @@ fun MediaMetadataListItem(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YouTubeListItem(
-    item: YTItem,
+    item: CatalogItem,
     modifier: Modifier = Modifier,
     albumIndex: Int? = null,
     isSelected: Boolean = false,
@@ -997,7 +1002,7 @@ fun YouTubeListItem(
 
 @Composable
 fun YouTubeGridItem(
-    item: YTItem,
+    item: CatalogItem,
     modifier: Modifier = Modifier,
     coroutineScope: CoroutineScope? = null,
     isLiked: Boolean? = null,
@@ -1187,7 +1192,7 @@ fun ItemThumbnail(
                 model = rememberThumbnailRequest(thumbnailUrl, imageSizePx),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.lookCover().fillMaxSize()
             )
         }
 
@@ -1253,7 +1258,7 @@ fun LocalThumbnail(
             model = rememberThumbnailRequest(thumbnailUrl, imageSizePx),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.lookCover().fillMaxSize()
         )
 
         AnimatedVisibility(
@@ -1358,7 +1363,7 @@ fun PlaylistThumbnail(
             contentScale = ContentScale.Crop,
             placeholder = painterResource(R.drawable.queue_music),
             error = painterResource(R.drawable.queue_music),
-            modifier = modifier
+            modifier = modifier.lookCover()
                 .size(size)
                 .clip(shape)
         )
@@ -1374,7 +1379,7 @@ fun PlaylistThumbnail(
                     contentScale = ContentScale.Crop,
                     placeholder = painterResource(R.drawable.queue_music),
                     error = painterResource(R.drawable.queue_music),
-                    modifier = Modifier
+                    modifier = Modifier.lookCover()
                         .align(alignment)
                         .size(size / 2)
                 )

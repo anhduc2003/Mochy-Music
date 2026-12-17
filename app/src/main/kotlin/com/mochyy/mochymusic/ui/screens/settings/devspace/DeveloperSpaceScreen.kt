@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +34,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -51,6 +51,7 @@ import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.component.pressBounce
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.utils.stableSystemBars
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -132,16 +133,17 @@ fun DeveloperSpaceScreen(navController: NavController, initialPage: Int = 0) {
             }
         }
 
+        val showBar by remember { derivedStateOf { barP > 0.01f } }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(topInset + 72.dp)
                 .graphicsLayer { alpha = barP },
         ) {
-            if (barP > 0.01f) {
+            if (showBar) {
                 ProgressiveGlassBackground(
                     state = glassState,
-                    maxBlurRadius = { 50f * barP },
+                    maxBlurRadius = { 50f },
                     foundationColor = Color.Black.copy(alpha = 0.5f),
                     direction = BlurDirection.BottomToTop,
                     steps = 3,
@@ -152,13 +154,14 @@ fun DeveloperSpaceScreen(navController: NavController, initialPage: Int = 0) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        if (progressiveBar) {
+                    .drawWithCache {
+                        val brush = if (progressiveBar) {
                             Brush.verticalGradient(listOf(Color.Black, Color.Black.copy(alpha = 0.7f), Color.Transparent))
                         } else {
                             androidx.compose.ui.graphics.SolidColor(Color.Black.copy(alpha = com.mochyy.mochymusic.ui.component.FlatBarScrimAlpha))
-                        },
-                    ),
+                        }
+                        onDrawBehind { drawRect(brush) }
+                    },
             )
         }
 

@@ -1,9 +1,8 @@
 package com.mochyy.mochymusic.core.updater
 
-import androidx.core.content.FileProvider
-
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
 import com.mochyy.mochymusic.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -85,11 +84,8 @@ fun parseFullVersion(text: String): FullVersion {
 
 private const val CacheTtlMillis = 15L * 60L * 1000L
 
-// older releases in this repo are the app under its old id, so "downgrade" to one would add a second app instead
-private val FirstReleaseWithThisId = FullVersion(major = 8, minor = 2, patch = 3)
-
-// from 10.0.0 on the releases are the new mochy (byos, com.mochy.mochymusic), a separate app this one can't update into, so only the migration sheet looks at them
-private val FirstNewMochyRelease = FullVersion(major = 10, minor = 0, patch = 0)
+// older releases in this repo are the app under its old ids (musicfy, then com.mochyy.mochymusic), so updating or "downgrading" to one would add a second app instead
+private val FirstReleaseWithThisId = FullVersion(major = 10, minor = 0, patch = 0)
 
 /** A release with the version it was parsed to, so it can be compared without parsing again. */
 private class ParsedRelease(val version: FullVersion, val release: GithubRelease)
@@ -132,20 +128,10 @@ private fun ParsedRelease.inChannel(channel: UpdateChannel) = channel == UpdateC
 /** The newest release on [channel], whatever is installed. */
 suspend fun getLatestRelease(channel: UpdateChannel, force: Boolean = false): Result<GithubRelease?> =
     getReleases(force).map { list ->
-        list.filter { it.inChannel(channel) && it.version.copy(buildNumber = 0) < FirstNewMochyRelease }.maxByOrNull { it.version }?.release
+        list.filter { it.inChannel(channel) && it.version.copy(buildNumber = 0) >= FirstReleaseWithThisId }.maxByOrNull { it.version }?.release
     }
 
-/** the newest new mochy on [channel], null while there's none out yet */
-suspend fun getNewMochyRelease(channel: UpdateChannel, force: Boolean = false): Result<GithubRelease?> =
-    getReleases(force).map { list ->
-        list.filter { it.inChannel(channel) && it.version.copy(buildNumber = 0) >= FirstNewMochyRelease }.maxByOrNull { it.version }?.release
-    }
-
-/**
- * What "Downgrade to" offers, null when there's none: on release, the newest release before the
- * installed x.y.z (an older build of the same version doesn't count); on nightly, the nightly before
- * this one. A nightly never steps down to a release, that can break the library.
- */
+// what downgrade to offers or null when there's none, on release the newest release before the installed version where an older build of the same version doesn't count, on nightly the nightly before this one, and a nightly never steps down to a release since that can break the library
 suspend fun getPreviousRelease(channel: UpdateChannel, force: Boolean = false): Result<GithubRelease?> {
     val installed = parseFullVersion(BuildConfig.VERSION_NAME).copy(buildNumber = 0)
     return getReleases(force).map { list ->
@@ -260,14 +246,13 @@ fun isNewerThanInstalled(candidateVersionText: String): Boolean {
 suspend fun downloadApk(
     context: Context,
     release: GithubRelease,
-    other: ApkVerifier.OtherApp? = null,
     onProgress: (Float) -> Unit,
 ): Result<File> = withContext(Dispatchers.IO) {
     runCatching {
         val url = release.apkUrl ?: error("This release has no APK attached")
         val target = apkFileFor(context, release)
 
-        if (isDownloaded(context, release, other) && ApkVerifier.verifyUpdateApk(context, target, other)) {
+        if (isDownloaded(context, release) && ApkVerifier.verifyUpdateApk(context, target)) {
             onProgress(1f)
             return@runCatching target
         }
@@ -309,7 +294,7 @@ suspend fun downloadApk(
             temp.copyTo(target, overwrite = true)
             temp.delete()
         }
-        if (!ApkVerifier.verifyUpdateApk(context, target, other)) {
+        if (!ApkVerifier.verifyUpdateApk(context, target)) {
             target.delete()
             error("Update APK signature verification failed")
         }
@@ -318,14 +303,21 @@ suspend fun downloadApk(
     }
 }
 
+// every release names its apk the same, so the tag goes in front or an older download passes for the new one
 fun apkFileFor(context: Context, release: GithubRelease): File =
-    ApkVerifier.safeApkFile(context, release.apkName)
+    ApkVerifier.safeApkFile(context, listOf(release.tag, release.apkName.orEmpty()).filter { it.isNotBlank() }.joinToString("-"))
 
-fun isDownloaded(context: Context, release: GithubRelease, other: ApkVerifier.OtherApp? = null): Boolean {
+fun isDownloaded(context: Context, release: GithubRelease): Boolean {
     val f = apkFileFor(context, release)
     if (!f.exists() || f.length() <= 0L) return false
     val sizeMatches = release.apkSizeBytes <= 0L || f.length() == release.apkSizeBytes
-    return sizeMatches && ApkVerifier.verifyUpdateApk(context, f, other)
+    return sizeMatches && ApkVerifier.verifyUpdateApk(context, f) && isApkOf(context, f, release)
+}
+
+// the apk has to say it's this release itself, or the installer says it's already installed and nothing changes
+private fun isApkOf(context: Context, apk: File, release: GithubRelease): Boolean {
+    val inside = ApkVerifier.archiveVersionName(context, apk) ?: return false
+    return parseFullVersion(inside).copy(buildNumber = 0) == parseFullVersion("${release.title} ${release.tag}").copy(buildNumber = 0)
 }
 
 fun canInstallPackages(context: Context): Boolean =
@@ -353,28 +345,7 @@ fun requestInstallPermission(context: Context) {
 suspend fun installApk(context: Context, apk: File): UpdateInstaller.Start =
     UpdateInstaller.install(context, apk)
 
-/**
- * Hands an APK for an app other than this one (the new Mochy, on its own id and key) to the
- * system installer after checking it against [other]. The plain two-argument [installApk] above is
- * this app's own update and goes through [UpdateInstaller] instead.
- */
-fun installApk(context: Context, apk: File, other: ApkVerifier.OtherApp): Boolean {
-    if (!ApkVerifier.verifyUpdateApk(context, apk, other)) {
-        runCatching { apk.delete() }
-        return false
-    }
-    if (!canInstallPackages(context)) {
-        requestInstallPermission(context)
-        return false
-    }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", apk)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
-}
+
 
 fun formatBytes(bytes: Long): String = when {
     bytes <= 0 -> "unknown size"

@@ -39,7 +39,9 @@ import kotlin.io.path.createTempDirectory
 // a module behind the bridge in a class loader of its own, the way mochy loads one from a zip: if anything but the shared package crossed, these would throw
 class BridgeTest {
 
-    private class FakeHost : ModuleHost {
+    private class FakeHost : ModuleHost, com.mochyy.mochymusic.module.LibExpose.Host {
+        override fun playlists(request: String): String = "reply:$request"
+
         val saved = HashMap<String, String>()
         val logs = ArrayList<String>()
         val requests = ArrayList<HttpRequest>()
@@ -68,7 +70,7 @@ class BridgeTest {
     // the module's own copy of everything it runs on, mochy's classes only reachable through the shared package
     private fun isolated(): URLClassLoader {
         val homes = listOf(
-            ModuleSide::class.java, FakeModule::class.java, MochyModule::class.java, KotlinVersion::class.java,
+            com.mochyy.mochymusic.module.LibExpose::class.java, ModuleSide::class.java, FakeModule::class.java, MochyModule::class.java, KotlinVersion::class.java,
             Job::class.java, Json::class.java, SerializationException::class.java,
         ).map { it.protectionDomain.codeSource.location }.distinct()
         return URLClassLoader(homes.toTypedArray(), BridgeOnlyParent(javaClass.classLoader))
@@ -80,6 +82,15 @@ class BridgeTest {
         val host = FakeHost()
         module.attach(host)
         return module to host
+    }
+
+    @Test
+    fun startupCanReadThroughTheIsolatedPlaylistBridge() = runBlocking {
+        val (module, host) = open(PlaylistPack::class.java.name)
+        assertTrue(module.supportsLibExpose)
+        module.startPlaylistSync()
+        assertEquals(listOf("reply:list"), host.logs)
+        assertFalse(open().first.supportsLibExpose)
     }
 
     @Test
@@ -212,5 +223,58 @@ class BridgeTest {
         val (module, _) = open()
         assertTrue(module.fields.isEmpty())
         assertEquals(null, module.icon)
+        assertFalse(module.supportsServiceIntegration)
+    }
+
+    @Test
+    fun serviceIntegrationCrossesTheBridgeWithFullClientAndWriteApis() = runBlocking {
+        val (module, host) = open(FakeIntegrationModule::class.java.name)
+        assertTrue(module.supportsServiceIntegration)
+        assertEquals(setOf(ModuleFeature.Integration), module.adds)
+        assertEquals("Mochy", module.profile()?.displayName)
+        assertEquals("https://open.spotify.com/track/abc", module.shareUrlFor("track", "abc"))
+
+        val pls = module.playlists()
+        assertEquals(1, pls.size)
+        assertEquals("Espresso", module.playlistTracks(pls.single()).single().title)
+        assertEquals("Short n' Sweet", module.savedAlbums().single().name)
+        assertEquals(1_700_000_000_000L, module.listeningHistory().single().playedAtMs)
+
+        val search = module.search("Espresso", 10)
+        assertEquals("Espresso", search.tracks.single().title)
+        assertEquals("Artist", search.artists.single().name)
+
+        val shelves = module.personalizedShelves()
+        assertEquals("Made For You", shelves.single().title)
+
+        val categories = module.categories()
+        assertEquals("Spatial Audio", categories.single().title)
+        assertEquals(0xFFFA233BL, categories.single().colorHex)
+
+        val recs = module.recommendations(seedTracks = listOf("t1"))
+        assertEquals("Rec for t1", recs.single().title)
+
+        val stats = module.topStats("long_term", 5)
+        assertEquals("long_term", stats.timeRange)
+        assertEquals("Top Artist", stats.topArtists.single().name)
+
+        assertEquals(
+            "https://open.spotify.com/track/matched_espresso",
+            module.matchTrackLink("Espresso", listOf("Sabrina Carpenter")),
+        )
+
+        assertTrue(module.setTrackLiked("t1", true))
+        assertEquals("true", host.saved["liked:t1"])
+        val created = module.createServicePlaylist("My Mix", "Desc")
+        assertEquals("My Mix", created?.name)
+        assertTrue(module.renameServicePlaylist("pl1", "Renamed"))
+        assertEquals("Renamed", host.saved["renamed:pl1"])
+        assertTrue(module.addTracksToPlaylist("pl1", listOf("t1", "t2")))
+        assertEquals("t1,t2", host.saved["added:pl1"])
+        assertTrue(module.removeTracksFromPlaylist("pl1", listOf("t2")))
+        assertEquals("t2", host.saved["removed:pl1"])
+
+        module.trimMemory()
+        assertEquals("true", host.saved["trimmed"])
     }
 }

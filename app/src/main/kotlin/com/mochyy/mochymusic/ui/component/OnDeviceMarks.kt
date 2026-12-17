@@ -1,8 +1,4 @@
-// OnDeviceMarks.kt
-//
-// What a song row shows when the song plays from this device: a grey disc with a down arrow, as
-// Apple Music marks its downloads, and for a file imported from the device its format ("FLAC",
-// "MP3") in the player's badge.
+// what a song row shows when the song plays from this device, a grey disc with a down arrow like apple music marks its downloads, and for a file imported from the device its format like flac or mp3 in the player's badge
 
 package com.mochyy.mochymusic.ui.component
 
@@ -12,13 +8,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,33 +33,44 @@ import com.mochyy.mochymusic.LocalDownloadUtil
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.playback.StreamFacts
 import com.mochyy.mochymusic.ui.player.StreamFormatBadge
-import kotlinx.coroutines.flow.map
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /** Imported files have ids of their own; everything else is a YouTube video id. */
 fun isImportedFile(songId: String): Boolean = songId.startsWith("LOCAL_")
 
-/**
- * Whether the song with [songId] plays from this device: a file imported from it, or a finished
- * download. Follows the download, so the mark comes and goes as it finishes or is removed.
- */
+// whether the song plays from this device, a file imported from it or a finished download, it follows the download so the mark comes and goes as it finishes or is removed
 @Composable
 fun rememberOnDevice(songId: String?): Boolean {
     if (songId == null) return false
     if (isImportedFile(songId)) return true
     val downloadUtil = LocalDownloadUtil.current
-    val downloaded by remember(songId) {
-        downloadUtil.downloads.map { it[songId]?.state == Download.STATE_COMPLETED }
-    }.collectAsState(initial = downloadUtil.downloads.value[songId]?.state == Download.STATE_COMPLETED)
+    val downloaded by remember(downloadUtil, songId) {
+        derivedStateOf { downloadUtil.downloadStates[songId] == Download.STATE_COMPLETED }
+    }
     return downloaded
 }
 
-/** An imported file's format, as the player's badge names it: "FLAC", "MP3", "AAC"... */
+// cached local file codecs so scrolling through imported songs never runs repeat room queries per row
+private val FileFormatCache = ConcurrentHashMap<String, String>()
+
+// an imported file's format label from memory or the database
 @Composable
 private fun rememberFileFormat(songId: String): String? {
+    val cached = FileFormatCache[songId]
+    if (cached != null) return cached.ifEmpty { null }
     val database = LocalDatabase.current
-    val format by remember(songId) {
-        database.format(songId).map { it?.let { f -> StreamFacts.codecOf(f.mimeType, f.codecs) } }
-    }.collectAsState(initial = null)
+    var format by remember(songId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(songId, database) {
+        val codec = withContext(Dispatchers.IO) {
+            database.format(songId).firstOrNull()?.let { f -> StreamFacts.codecOf(f.mimeType, f.codecs) }
+        }
+        FileFormatCache[songId] = codec.orEmpty()
+        format = codec
+    }
     return format
 }
 

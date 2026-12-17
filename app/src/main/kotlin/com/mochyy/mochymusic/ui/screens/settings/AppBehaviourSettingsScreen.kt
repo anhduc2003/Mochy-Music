@@ -1,15 +1,23 @@
 package com.mochyy.mochymusic.ui.screens.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +29,7 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
@@ -28,32 +37,43 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.AlbumsFromLikedSongsKey
 import com.mochyy.mochymusic.constants.DataSaverKey
 import com.mochyy.mochymusic.constants.DataSaverMobileOnlyKey
-import com.mochyy.mochymusic.constants.HideSettingsDescriptionsKey
+import com.mochyy.mochymusic.constants.DisableAiFilterKey
+import com.mochyy.mochymusic.constants.HapticStrength
+import com.mochyy.mochymusic.constants.HapticStrengthKey
+import com.mochyy.mochymusic.constants.HapticsEnabledKey
 import com.mochyy.mochymusic.constants.HideUpdateNoticeKey
 import com.mochyy.mochymusic.constants.LarpLevelKey
 import com.mochyy.mochymusic.constants.LarpModeKey
+import com.mochyy.mochymusic.constants.LinkResolversKey
 import com.mochyy.mochymusic.constants.LocalSongAutoMetadataKey
-import com.mochyy.mochymusic.constants.LyricsOrderOverrideKey
-import com.mochyy.mochymusic.constants.LyricsProviderOrderKey
-import com.mochyy.mochymusic.constants.PreferredLyricsProvider
-import com.mochyy.mochymusic.constants.PreferredLyricsProviderKey
 import com.mochyy.mochymusic.constants.OfflineModeKey
 import com.mochyy.mochymusic.constants.PauseSearchHistoryKey
 import com.mochyy.mochymusic.constants.ProxyEnabledKey
 import com.mochyy.mochymusic.constants.ProxyUrlKey
 import com.mochyy.mochymusic.constants.SYSTEM_DEFAULT
+import com.mochyy.mochymusic.constants.ShareToStreamingAppsKey
 import com.mochyy.mochymusic.constants.YtReportPlaysKey
 import com.mochyy.mochymusic.core.updater.saveUpdateNotificationsSetting
 import com.mochyy.mochymusic.i18n.AppLanguage
 import com.mochyy.mochymusic.i18n.activityOrNull
-import com.mochyy.mochymusic.lyrics.LyricsProviderRegistry
-import com.mochyy.mochymusic.lyrics.YouTubeCaptionsLyricsProvider
+import com.mochyy.mochymusic.linkresolver.ResolverConfigs
 import com.mochyy.mochymusic.ui.component.AppSwitch
+import com.mochyy.mochymusic.ui.component.HapticCue
+import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState
+import com.mochyy.mochymusic.ui.component.MochyHapticsConfig
+import com.mochyy.mochymusic.ui.component.PopupSheetHandle
+import com.mochyy.mochymusic.ui.component.PopupSheetState
+import com.mochyy.mochymusic.ui.component.SheetLabel
+import com.mochyy.mochymusic.ui.component.SheetOptionRow
+import com.mochyy.mochymusic.ui.component.sheetHandleRoom
+import com.mochyy.mochymusic.ui.screens.settings.appmanager.showSlotSheet
 import com.mochyy.mochymusic.ui.component.SettingsItem
 import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
 import com.mochyy.mochymusic.ui.component.SubSettingsSearchBar
 import com.mochyy.mochymusic.ui.player.LarpLevel
+import com.mochyy.mochymusic.ui.utils.stableSystemBars
+import com.mochyy.mochymusic.utils.AiMusicFilter
 import com.mochyy.mochymusic.utils.AppProxy
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -75,7 +95,9 @@ fun AppBehaviourSettingsScreen(navController: NavController) {
         SettingsSection(stringResource(R.string.general_app_settings), generalItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_network), networkItems(navController).matching(query))
         SettingsSection(stringResource(R.string.settings_section_library_privacy), libraryItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems().matching(query))
+        SettingsSection(stringResource(R.string.settings_section_recommendations), recommendationItems().matching(query))
+        SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems(navController).matching(query))
+        SettingsSection(stringResource(R.string.settings_section_streaming), streamingShareItems().matching(query))
         SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
         Spacer(Modifier.height(140.dp))
     }
@@ -102,8 +124,7 @@ private fun larpItems(): List<SettingsItem> {
             title = { Text(title) },
             highlightKey = "Larp mode",
             searchText = title,
-            descriptionText = if (larping) stringResource(level.title) else stringResource(R.string.larp_mode_desc),
-            detail = stringResource(R.string.larp_mode_detail),
+            descriptionText = if (larping) stringResource(level.title) else null,
             icon = blank,
             iconShape = CircleShape,
             onClick = openSheet,
@@ -117,8 +138,11 @@ private fun larpItems(): List<SettingsItem> {
 @Composable
 private fun generalItems(): List<SettingsItem> {
     val context = LocalContext.current
+    val overlay = LocalZoomOutOverlayState.current
+    val haptics = LocalMochyHaptics.current
+    val (hapticsEnabled, setHapticsEnabled) = rememberPreference(HapticsEnabledKey, defaultValue = true)
+    val (hapticStrength, setHapticStrength) = rememberEnumPreference(HapticStrengthKey, defaultValue = HapticStrength.GENTLE)
     val (noticeHidden, onNoticeHidden) = rememberPreference(HideUpdateNoticeKey, defaultValue = false)
-    val (hideDescriptions, onHideDescriptions) = rememberPreference(HideSettingsDescriptionsKey, defaultValue = true)
     // the launch check's notification reads its own switch, so it follows this one too
     val setNoticeHidden = { hidden: Boolean ->
         onNoticeHidden(hidden)
@@ -127,22 +151,81 @@ private fun generalItems(): List<SettingsItem> {
     return listOf(
         languageItem(),
         switchItem(
+            key = "Haptics",
+            title = stringResource(R.string.settings_haptics),
+            description = stringResource(R.string.settings_haptics_desc),
+            icon = rememberVectorPainter(Icons.Rounded.Vibration),
+            checked = hapticsEnabled,
+            onCheckedChange = { enabled ->
+                MochyHapticsConfig.enabled = enabled
+                setHapticsEnabled(enabled)
+                if (enabled) haptics.preview(HapticCue.TOGGLE_ON, hapticStrength)
+            },
+        ),
+        linkItem(
+            key = "Haptic sensitivity",
+            title = stringResource(R.string.settings_haptics_sensitivity),
+            value = when (hapticStrength) {
+                HapticStrength.GENTLE -> stringResource(R.string.settings_haptics_gentle)
+                HapticStrength.STRONG -> stringResource(R.string.settings_haptics_strong)
+            },
+            icon = painterResource(R.drawable.sliders),
+            onClick = {
+                overlay.showHapticSensitivitySheet(selected = hapticStrength) { picked ->
+                    MochyHapticsConfig.strength = picked
+                    setHapticStrength(picked)
+                    haptics.preview(HapticCue.PLAY, picked)
+                }
+            },
+            visible = hapticsEnabled,
+            isSubOption = true,
+        ),
+        switchItem(
             key = "Disable App Updates notice",
             title = stringResource(R.string.settings_updates_notice),
-            description = stringResource(R.string.settings_updates_notice_desc),
             icon = painterResource(R.drawable.update),
             checked = noticeHidden,
             onCheckedChange = setNoticeHidden,
         ),
-        switchItem(
-            key = "Disable description on settings",
-            title = stringResource(R.string.settings_hide_descriptions),
-            description = stringResource(R.string.settings_hide_descriptions_desc),
-            icon = painterResource(R.drawable.info),
-            checked = hideDescriptions,
-            onCheckedChange = onHideDescriptions,
-        ),
     )
+}
+
+private fun PopupSheetState.showHapticSensitivitySheet(
+    selected: HapticStrength,
+    onSelect: (HapticStrength) -> Unit,
+) {
+    var sheet: PopupSheetHandle? = null
+    sheet = showWithHandle {
+        val navBottom = WindowInsets.stableSystemBars.asPaddingValues().calculateBottomPadding()
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = sheetHandleRoom(), bottom = 12.dp + navBottom),
+        ) {
+            SheetLabel(stringResource(R.string.settings_haptics_sensitivity), Modifier.padding(start = 4.dp, bottom = 4.dp))
+            for (level in HapticStrength.entries) {
+                val title = when (level) {
+                    HapticStrength.GENTLE -> stringResource(R.string.settings_haptics_gentle)
+                    HapticStrength.STRONG -> stringResource(R.string.settings_haptics_strong)
+                }
+                val subtitle = when (level) {
+                    HapticStrength.GENTLE -> stringResource(R.string.settings_haptics_gentle_desc)
+                    HapticStrength.STRONG -> stringResource(R.string.settings_haptics_strong_desc)
+                }
+                SheetOptionRow(
+                    title = title,
+                    subtitle = subtitle,
+                    subtitleLines = 2,
+                    onClick = {
+                        onSelect(level)
+                        sheet?.dismiss()
+                    },
+                    leading = { ChoiceMark(level == selected) },
+                )
+            }
+        }
+    }
 }
 
 // the app's own language, apart from the phone's; android 13+ keeps it in the system's per-app setting too
@@ -191,7 +274,6 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
         switchItem(
             key = "Offline mode",
             title = stringResource(R.string.settings_offline_mode),
-            description = stringResource(R.string.settings_offline_mode_desc),
             icon = painterResource(R.drawable.download),
             checked = offlineMode,
             onCheckedChange = onOfflineModeChange,
@@ -200,8 +282,6 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
         switchItem(
             key = "Data saver",
             title = stringResource(R.string.settings_data_saver),
-            description = stringResource(R.string.settings_data_saver_desc),
-            detail = stringResource(R.string.settings_data_saver_detail),
             icon = rememberVectorPainter(Icons.Rounded.DataSaverOn),
             checked = dataSaver,
             onCheckedChange = onDataSaverChange,
@@ -209,7 +289,6 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
         switchItem(
             key = "Data saver only on mobile data",
             title = stringResource(R.string.settings_data_saver_mobile),
-            description = stringResource(R.string.settings_data_saver_mobile_desc),
             icon = rememberVectorPainter(Icons.Rounded.SignalCellularAlt),
             checked = dataSaverMobileOnly,
             onCheckedChange = onDataSaverMobileOnlyChange,
@@ -218,7 +297,7 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
         linkItem(
             key = "Proxy",
             title = stringResource(R.string.proxy),
-            description = if (proxyOn && AppProxy.parseAddress(proxyAddress) != null) {
+            value = if (proxyOn && AppProxy.parseAddress(proxyAddress) != null) {
                 stringResource(R.string.proxy_status_on, proxyAddress)
             } else {
                 stringResource(R.string.proxy_status_off)
@@ -239,8 +318,6 @@ private fun libraryItems(): List<SettingsItem> {
         switchItem(
             key = "Albums from liked songs",
             title = stringResource(R.string.settings_albums_from_likes),
-            description = stringResource(R.string.settings_albums_from_likes_desc),
-            detail = stringResource(R.string.settings_albums_from_likes_detail),
             icon = painterResource(R.drawable.album),
             checked = albumsFromLikes,
             onCheckedChange = onAlbumsFromLikesChange,
@@ -248,7 +325,6 @@ private fun libraryItems(): List<SettingsItem> {
         switchItem(
             key = "Local song auto metadata",
             title = stringResource(R.string.settings_local_auto_metadata),
-            description = stringResource(R.string.settings_local_auto_metadata_desc),
             icon = painterResource(R.drawable.cached),
             checked = autoMetadata,
             onCheckedChange = onAutoMetadataChange,
@@ -256,7 +332,6 @@ private fun libraryItems(): List<SettingsItem> {
         switchItem(
             key = "Pause search history",
             title = stringResource(R.string.pause_search_history),
-            description = stringResource(R.string.settings_pause_search_history_desc),
             icon = painterResource(R.drawable.history),
             checked = pauseSearchHistory,
             onCheckedChange = onPauseSearchHistoryChange,
@@ -265,8 +340,6 @@ private fun libraryItems(): List<SettingsItem> {
         switchItem(
             key = "Count plays on YouTube views",
             title = stringResource(R.string.settings_youtube_plays),
-            description = stringResource(R.string.settings_youtube_plays_desc),
-            detail = stringResource(R.string.settings_youtube_plays_detail),
             icon = painterResource(R.drawable.trending_up),
             checked = reportPlays,
             onCheckedChange = onReportPlaysChange,
@@ -274,41 +347,99 @@ private fun libraryItems(): List<SettingsItem> {
     )
 }
 
-// lyrics normally go to whoever has the most features, this lets the user's own provider order decide instead
+// what youtube suggests on its own (home, radio, autoplay) can leave out ai-made music, and the artists you marked as ai are listed to take back
 @Composable
-private fun lyricsItems(): List<SettingsItem> {
-    val (overridden, setOverridden) = rememberPreference(LyricsOrderOverrideKey, defaultValue = false)
-    val (savedOrder, setSavedOrder) = rememberPreference(LyricsProviderOrderKey, defaultValue = "")
-    val (preferred) = rememberEnumPreference(PreferredLyricsProviderKey, defaultValue = PreferredLyricsProvider.YOULYPLUS)
+private fun recommendationItems(): List<SettingsItem> {
+    // the setting stores the filter being switched off, so it's on until someone turns it off
+    val (aiFilterOff, setAiFilterOff) = rememberPreference(DisableAiFilterKey, defaultValue = false)
     val overlay = LocalZoomOutOverlayState.current
-    // auto captions are only asked when nobody else has lyrics, so dragging them anywhere would change nothing
-    val order = remember(savedOrder, preferred) {
-        LyricsProviderRegistry.effectiveProviderOrder(savedOrder, preferred).filter { it != YouTubeCaptionsLyricsProvider.name }
-    }
-    val openSheet = {
-        overlay.showLyricsProviderSortSheet(order) { sorted ->
-            setSavedOrder(LyricsProviderRegistry.serializeProviderOrder(sorted))
-            setOverridden(true)
-        }
-    }
-    val title = stringResource(R.string.settings_lyrics_order_override)
+    val changes by AiMusicFilter.changes.collectAsState()
+    val markedCount = remember(changes) { AiMusicFilter.artists.size }
+    val title = stringResource(R.string.settings_hide_ai_music)
     return listOf(
-        // like larp mode: the row opens the sheet, turning the switch on asks for an order first, off just stops using it
+        SettingsItem(
+            title = { Text(title) },
+            highlightKey = "Hide AI music",
+            searchText = title,
+            descriptionText = stringResource(R.string.settings_hide_ai_music_desc),
+            icon = painterResource(R.drawable.sparks),
+            iconShape = CircleShape,
+            onClick = { setAiFilterOff(!aiFilterOff) },
+            trailingContent = { AppSwitch(checked = !aiFilterOff, onCheckedChange = { on -> setAiFilterOff(!on) }) },
+        ),
+        linkItem(
+            key = "Artists you marked as AI",
+            title = stringResource(R.string.settings_ai_artists),
+            value = if (markedCount == 0) {
+                stringResource(R.string.settings_ai_artists_none)
+            } else {
+                pluralStringResource(R.plurals.settings_ai_artists_count, markedCount, markedCount)
+            },
+            icon = painterResource(R.drawable.artist),
+            onClick = { overlay.showAiArtistsSheet() },
+            visible = !aiFilterOff,
+            isSubOption = true,
+        ),
+    )
+}
+
+// the "Share to streaming apps" row and the resolvers behind it; the resolvers row only shows while the feature is on
+@Composable
+private fun streamingShareItems(): List<SettingsItem> {
+    val (enabled, setEnabled) = rememberPreference(ShareToStreamingAppsKey, defaultValue = false)
+    val (stored, setStored) = rememberPreference(LinkResolversKey, defaultValue = "")
+    val overlay = LocalZoomOutOverlayState.current
+    val resolvers = remember(stored) { ResolverConfigs.decode(stored) }
+    val title = stringResource(R.string.settings_share_streaming_title)
+    val resolversTitle = stringResource(R.string.settings_link_resolvers_title)
+    return listOf(
+        SettingsItem(
+            title = { Text(title) },
+            highlightKey = "Share to streaming apps",
+            searchText = title,
+            descriptionText = stringResource(R.string.settings_share_streaming_desc),
+            icon = painterResource(R.drawable.link),
+            iconShape = CircleShape,
+            onClick = { setEnabled(!enabled) },
+            trailingContent = { AppSwitch(checked = enabled, onCheckedChange = setEnabled) },
+        ),
+        SettingsItem(
+            title = { Text(resolversTitle) },
+            highlightKey = "Link resolvers",
+            searchText = resolversTitle,
+            descriptionText = stringResource(R.string.settings_link_resolvers_desc, resolvers.count { it.enabled }, resolvers.size),
+            icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.Sort),
+            iconShape = CircleShape,
+            isVisible = enabled,
+            isSubOption = true,
+            onClick = { overlay.showLinkResolversSheet(resolvers) { setStored(ResolverConfigs.encode(it)) } },
+        ),
+    )
+}
+
+// the lyrics sources are the app graph's lyrics slot: the row opens its sheet, where the order and who wins are set
+@Composable
+private fun lyricsItems(navController: NavController): List<SettingsItem> {
+    val appManager: com.mochyy.mochymusic.viewmodels.AppManagerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val slots by appManager.slots.collectAsState()
+    val overlay = LocalZoomOutOverlayState.current
+    val lyrics = slots[com.mochyy.mochymusic.modules.graph.Slot.Lyrics]
+    val title = stringResource(R.string.settings_lyrics_sources)
+    return listOf(
         SettingsItem(
             title = { Text(title) },
             highlightKey = "Override lyrics sorting",
             searchText = title,
-            descriptionText = if (overridden) {
-                stringResource(R.string.settings_lyrics_order_override_on, LyricsProviderRegistry.getDisplayName(order.first()))
-            } else {
-                stringResource(R.string.settings_lyrics_order_override_desc)
-            },
-            detail = stringResource(R.string.settings_lyrics_order_override_detail),
+            descriptionText = lyrics?.rows?.firstOrNull { !it.paused }?.name,
             icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.Sort),
             iconShape = CircleShape,
-            onClick = openSheet,
-            trailingContent = {
-                AppSwitch(checked = overridden, onCheckedChange = { on -> if (on) openSheet() else setOverridden(false) })
+            onClick = {
+                overlay.showSlotSheet(
+                    com.mochyy.mochymusic.modules.graph.Slot.Lyrics,
+                    appManager,
+                    onOpenModule = { id -> navController.navigate(com.mochyy.mochymusic.ui.screens.settings.modules.moduleRoute(id)) },
+                    onOpenGraph = { navController.navigate(com.mochyy.mochymusic.ui.screens.settings.appmanager.appManagerRoute(com.mochyy.mochymusic.modules.graph.Slot.Lyrics)) },
+                )
             },
         ),
     )
@@ -320,14 +451,12 @@ private fun relatedItems(navController: NavController): List<SettingsItem> = lis
     linkItem(
         key = "Playback page",
         title = stringResource(R.string.settings_playback_category),
-        description = stringResource(R.string.settings_playback_link_desc),
         icon = painterResource(R.drawable.play),
         onClick = { navController.navigate(PlaybackSettingsRoute) },
     ),
     linkItem(
         key = "Now playing page",
         title = stringResource(R.string.settings_now_playing),
-        description = stringResource(R.string.settings_now_playing_link_desc),
         icon = painterResource(R.drawable.lyrics),
         onClick = { navController.navigate(NowPlayingSettingsRoute) },
     ),

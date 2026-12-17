@@ -1,34 +1,21 @@
-// ProfileMorph.kt
-//
-// The profile page opening out of the ID card on the Mochy page. The Mochy page zooms towards
-// you and fades while the profile page's dotted black comes up behind it, and copies of the card's
-// photo, name and card number fly to the spots the profile page keeps for them. When they land the
-// page's own ones take over and the rest of the page rises in, one row after another. Back plays it
-// the other way, into the card again.
-//
-// Everything is measured live from the real layouts on both ends, so a scrolled page, a long name
-// or a tilted card still lines up on the first and last frame.
+// tapping the id card morphs cleanly into socials: the mochy page zooms away while the card's photo and name fly right onto your social profile
 
 package com.mochyy.mochymusic.ui.screens.profile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,22 +37,31 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import com.mochyy.mochymusic.di.SocialsEntryPoint
+import com.mochyy.mochymusic.social.SocialAccount
 import com.mochyy.mochymusic.ui.component.HomeContentInset
+import com.mochyy.mochymusic.ui.component.LocalMenuState
 import com.mochyy.mochymusic.ui.screens.recap.Emphasized
 import com.mochyy.mochymusic.ui.screens.recap.lerpF
 import com.mochyy.mochymusic.ui.screens.recap.recapDots
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAnchors
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.idCardName
-import com.mochyy.mochymusic.viewmodels.UserProfileViewModel
+import com.mochyy.mochymusic.ui.screens.social.SocialsContent
+import com.mochyy.mochymusic.ui.screens.together.showListenTogetherSheet
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -75,18 +71,27 @@ import kotlin.math.pow
 
 internal enum class ProfilePhase { Closed, Preparing, Opening, Open, Closing }
 
-/** How much the Mochy page grows as it fades away behind the profile page. */
+// how much the mochy page grows as it fades away behind socials
 private const val PageZoom = 0.14f
 
-/** The longest the page may take to lay out before the flight starts anyway. */
+// longest the page may wait to lay out before the flight starts anyway
 private const val PrepareTimeoutMs = 450L
 
-// the rows rise in one after another; cards inside a row ripple in a touch after their row
+// rows rise in one after another; cards inside a row ripple in a touch after their row
 private const val RevealRowStep = 0.08f
 private const val RevealCardStep = 0.03f
 private const val RevealLength = 0.5f
 
 private val ProfileDots = Color(0xFF181818)
+
+private val SocialFlyingNameStyle = TextStyle(
+    fontFamily = InterFontFamily,
+    fontWeight = FontWeight.Bold,
+    fontSize = 34.sp,
+    lineHeight = 34.sp * 1.12f,
+    letterSpacing = (-0.045).em,
+    color = Color.White,
+)
 
 @Stable
 internal class ProfileMorphState(private val scope: CoroutineScope, startOpen: Boolean) {
@@ -95,46 +100,39 @@ internal class ProfileMorphState(private val scope: CoroutineScope, startOpen: B
 
     private val start = if (startOpen) 1f else 0f
 
-    /** The Mochy page zooming and fading out: 0 = untouched, 1 = gone. */
+    // the mochy page zooming and fading out: 0 untouched, 1 gone
     val pageOut = Animatable(start)
 
-    /** The profile page's black and dots coming up behind everything. */
+    // black and dots coming up behind everything
     val backdrop = Animatable(start)
 
-    /** Each flying part's trip: 0 = on the card, 1 = on the profile page. */
+    // each flying part's trip: 0 on the id card, 1 landed on the social profile
     val photo = Animatable(start)
     val name = Animatable(start)
     val number = Animatable(start)
 
-    /** The rest of the profile page rising in, row by row; see [revealOf]. */
+    // the rest of the page rising in, row by row
     val content = Animatable(start)
 
-    /** 1 = the card leans with the finger and the phone, 0 = it holds the lean it had when the page took over. */
+    // 1 means the card leans with finger and phone, 0 holds its takeoff lean
     val cardFollow = Animatable(if (startOpen) 0f else 1f)
 
-    /** The card's lean right now. The card's own layer writes it whenever it changes. */
     var cardTiltX = 0f
     var cardTiltY = 0f
 
-    /** The lean the card keeps while the profile page covers it. */
     var heldTiltX = 0f
         private set
     var heldTiltY = 0f
         private set
 
-    /** The card's photo, name and number: where the copies take off from. */
+    // true when signed in to socials so the card's photo and name fly directly onto the social profile
+    var expectFlyingTargets by mutableStateOf(false)
+
     val card = IdCardAnchors()
-
-    /** The card's slot on the Mochy page, outside its tilt. */
     var cardSlot: LayoutCoordinates? = null
-
-    /** The Mochy page's own space, inside its zoom. */
     var pageRoot: LayoutCoordinates? = null
-
-    /** The profile page's photo, name and number: where the copies land. Its root is the overlay. */
     val target = IdCardAnchors()
 
-    /** The copies' own text, for lining their baselines up with both ends. */
     var flyingNameLayout: TextLayoutResult? = null
     var flyingNumberLayout: TextLayoutResult? = null
     var flyingPhotoReady by mutableStateOf(false)
@@ -143,20 +141,19 @@ internal class ProfileMorphState(private val scope: CoroutineScope, startOpen: B
     val isOpen: Boolean get() = phase == ProfilePhase.Open
     val isFlying: Boolean get() = phase == ProfilePhase.Opening || phase == ProfilePhase.Closing
 
-    /** The card's own photo, name and number are hidden, because the copies or the profile page show them. */
-    val coversCard: Boolean get() = phase == ProfilePhase.Opening || phase == ProfilePhase.Open || phase == ProfilePhase.Closing
+    // only hides the id card's photo and name when flying copies are taking over
+    val coversCard: Boolean
+        get() = expectFlyingTargets && (phase == ProfilePhase.Opening || phase == ProfilePhase.Open || phase == ProfilePhase.Closing)
 
-    /**
-     * The Mochy page is leaving or out of sight, so it can stop animating. It starts again as the
-     * page comes back, while it's still invisible, so nothing visibly jumps.
-     */
+    // pauses idle mochy page motion while covered
     val holdsPage: Boolean get() = phase == ProfilePhase.Opening || phase == ProfilePhase.Open
 
     private var job: Job? = null
 
     fun open() {
         if (phase != ProfilePhase.Closed) return
-        // last time's measurements may be stale (a new name, a new picture); wait for fresh ones
+        target.photo = null
+        target.name = null
         target.nameLayout = null
         target.numberLayout = null
         flyingNameLayout = null
@@ -164,21 +161,23 @@ internal class ProfileMorphState(private val scope: CoroutineScope, startOpen: B
         flyingPhotoReady = false
         phase = ProfilePhase.Preparing
         job = scope.launch {
-            // prepare, then animate: the page composes and lays out unseen first, so the flight's
-            // first frame isn't also the page's most expensive one
             withTimeoutOrNull(PrepareTimeoutMs) { while (!partsReady()) withFrameNanos { } }
             withFrameNanos { }
             heldTiltX = cardTiltX
             heldTiltY = cardTiltY
             cardFollow.snapTo(0f)
             phase = ProfilePhase.Opening
-            launch { content.animateTo(1f, tween(900, delayMillis = 320, easing = LinearEasing)) }
+            val flightSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.88f, stiffness = 300f, visibilityThreshold = 0.0005f)
+            val nameSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.88f, stiffness = 270f, visibilityThreshold = 0.0005f)
+            val tagSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.88f, stiffness = 240f, visibilityThreshold = 0.0005f)
+            val backdropSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.96f, stiffness = 360f, visibilityThreshold = 0.001f)
+            launch { content.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.96f, stiffness = 210f, visibilityThreshold = 0.001f)) }
             coroutineScope {
-                launch { pageOut.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
-                launch { backdrop.animateTo(1f, tween(460, easing = LinearOutSlowInEasing)) }
-                launch { photo.animateTo(1f, tween(720, easing = Emphasized)) }
-                launch { name.animateTo(1f, tween(780, delayMillis = 40, easing = Emphasized)) }
-                launch { number.animateTo(1f, tween(760, delayMillis = 110, easing = Emphasized)) }
+                launch { pageOut.animateTo(1f, backdropSpring) }
+                launch { backdrop.animateTo(1f, backdropSpring) }
+                launch { photo.animateTo(1f, flightSpring) }
+                launch { name.animateTo(1f, nameSpring) }
+                launch { number.animateTo(1f, tagSpring) }
             }
             phase = ProfilePhase.Open
         }
@@ -197,35 +196,40 @@ internal class ProfileMorphState(private val scope: CoroutineScope, startOpen: B
         job?.cancel()
         phase = ProfilePhase.Closing
         job = scope.launch {
-            launch { cardFollow.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
+            val closeFast = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.94f, stiffness = 360f, visibilityThreshold = 0.0005f)
+            val closeMid = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.92f, stiffness = 310f, visibilityThreshold = 0.0005f)
+            val closeTrail = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.92f, stiffness = 280f, visibilityThreshold = 0.0005f)
+            launch { cardFollow.animateTo(1f, closeMid) }
             coroutineScope {
-                launch { content.animateTo(0f, tween(240, easing = FastOutLinearInEasing)) }
-                launch { number.animateTo(0f, tween(600, delayMillis = 40, easing = Emphasized)) }
-                launch { name.animateTo(0f, tween(640, delayMillis = 70, easing = Emphasized)) }
-                launch { photo.animateTo(0f, tween(640, delayMillis = 90, easing = Emphasized)) }
-                launch { pageOut.animateTo(0f, tween(640, delayMillis = 110, easing = Emphasized)) }
-                launch { backdrop.animateTo(0f, tween(480, delayMillis = 170, easing = FastOutSlowInEasing)) }
+                launch { content.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 520f, visibilityThreshold = 0.001f)) }
+                launch { number.animateTo(0f, closeFast) }
+                launch { name.animateTo(0f, closeMid) }
+                launch { photo.animateTo(0f, closeMid) }
+                launch { pageOut.animateTo(0f, closeTrail) }
+                launch { backdrop.animateTo(0f, closeTrail) }
             }
             phase = ProfilePhase.Closed
         }
     }
 
-    private fun partsReady(): Boolean =
-        card.isReady && target.isReady && cardSlot?.isAttached == true && pageRoot?.isAttached == true &&
-            flyingNameLayout != null && flyingNumberLayout != null && flyingPhotoReady
-
-    // ---- where things are, in the overlay's space (the same as the Mochy page's, unzoomed) ----
+    private fun partsReady(): Boolean {
+        if (cardSlot?.isAttached != true || pageRoot?.isAttached != true) return false
+        if (!expectFlyingTargets) return target.root?.isAttached == true
+        val targetReady = target.root?.isAttached == true &&
+            target.photo?.isAttached == true &&
+            target.name?.isAttached == true &&
+            target.nameLayout != null
+        return card.isReady && targetReady && flyingNameLayout != null && flyingPhotoReady
+    }
 
     val pageScale: Float get() = 1f + PageZoom * pageOut.value
 
-    /** The card's middle, which is what the Mochy page zooms around. */
     fun zoomPivot(): Offset? {
         val slot = cardSlot?.takeIf { it.isAttached } ?: return null
         val page = pageRoot?.takeIf { it.isAttached } ?: return null
         return page.localPositionOf(slot, Offset.Zero) + Offset(slot.size.width / 2f, slot.size.height / 2f)
     }
 
-    /** [local] inside a part of the card: the card's tilt left out (the overlay adds it back), the page's zoom put in. */
     fun onCard(part: LayoutCoordinates?, local: Offset = Offset.Zero): Offset? {
         val cardRoot = card.root?.takeIf { it.isAttached } ?: return null
         val inside = part?.takeIf { it.isAttached } ?: return null
@@ -237,21 +241,18 @@ internal class ProfileMorphState(private val scope: CoroutineScope, startOpen: B
         return pivot + (inPage - pivot) * pageScale
     }
 
-    /** [local] inside a part of the profile page. */
     fun onPage(part: LayoutCoordinates?, local: Offset = Offset.Zero): Offset? {
         val overlay = target.root?.takeIf { it.isAttached } ?: return null
         val inside = part?.takeIf { it.isAttached } ?: return null
         return overlay.localPositionOf(inside, local)
     }
 
-    /** How far row [row] (and card [order] in it) has risen in, 0..1. */
     fun revealOf(row: Int, order: Int = 0): Float {
         val begin = row * RevealRowStep + order.coerceIn(0, 3) * RevealCardStep
         return Emphasized.transform(((content.value - begin) / RevealLength).coerceIn(0f, 1f))
     }
 
     companion object {
-        /** Survives leaving for a playlist and coming back: the page is just open again, no flight. */
         fun saver(scope: CoroutineScope) = Saver<ProfileMorphState, Boolean>(
             save = { it.phase == ProfilePhase.Opening || it.phase == ProfilePhase.Open },
             restore = { ProfileMorphState(scope, startOpen = it) },
@@ -265,10 +266,7 @@ internal fun rememberProfileMorphState(): ProfileMorphState {
     return rememberSaveable(saver = ProfileMorphState.saver(scope)) { ProfileMorphState(scope, startOpen = false) }
 }
 
-/**
- * The Mochy page's half of the morph: it grows around the card and fades as the profile page
- * comes up. Goes on the page's root, outside everything it should carry along.
- */
+// zooms and fades the mochy page around the id card as socials opens out of it
 internal fun Modifier.zoomsAwayFor(state: ProfileMorphState): Modifier = graphicsLayer {
     val out = state.pageOut.value
     if (out <= 0f) return@graphicsLayer
@@ -277,23 +275,23 @@ internal fun Modifier.zoomsAwayFor(state: ProfileMorphState): Modifier = graphic
     scaleY = scale
     state.zoomPivot()?.let { transformOrigin = TransformOrigin(it.x / size.width, it.y / size.height) }
     alpha = (1f - out * 1.15f).coerceIn(0f, 1f)
-    // the page holds still meanwhile, so one cached picture zooms instead of the page redrawing each frame
-    compositingStrategy = CompositingStrategy.Offscreen
+    compositingStrategy = if (out < 0.999f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
 }.onPlaced { state.pageRoot = it }
 
-/** Fades a row of the profile page in and lifts it into place as [ProfileMorphState.content] runs. */
+// fades a row in and lifts it into place as the morph settles
 internal fun Modifier.reveal(state: ProfileMorphState, row: Int, order: Int = 0): Modifier = graphicsLayer {
     val shown = state.revealOf(row, order)
     alpha = shown
     translationY = (1f - shown) * 44f * density
-    // each draw fades on its own: no offscreen pass per card per frame
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
-/**
- * The profile page and its flight, drawn over the Mochy page. Nothing at all while it's closed,
- * apart from keeping the page's lists loaded so it can open straight away.
- */
+// hides the real avatar and name until their flying copies land on them
+internal fun Modifier.landedOnly(state: ProfileMorphState): Modifier = graphicsLayer {
+    alpha = if (state.isOpen) 1f else 0f
+}
+
+// hosts socials directly over the mochy page with the exact id card morph animation
 @Composable
 internal fun ProfileMorphHost(
     state: ProfileMorphState,
@@ -301,10 +299,17 @@ internal fun ProfileMorphHost(
     photo: Any?,
     cardNumber: String,
     navController: NavController,
-    viewModel: UserProfileViewModel,
 ) {
-    LaunchedEffect(viewModel) { viewModel.keepWarm() }
-    // only showing up and going away recompose this; the steps in between are read while drawing
+    val context = LocalContext.current
+    val menuState = LocalMenuState.current
+    val socials = remember { EntryPointAccessors.fromApplication(context.applicationContext, SocialsEntryPoint::class.java).socials() }
+    val account by socials.account.collectAsState()
+    val (simulateFork) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SimulateForkKey, false)
+    val officialAllowed = remember(context) { com.mochyy.mochymusic.modules.browser.StoreSignature.isOfficial(context) } && !simulateFork
+    val signedIn = if (officialAllowed) account as? SocialAccount.SignedIn else null
+
+    SideEffect { state.expectFlyingTargets = signedIn != null }
+
     val active by remember(state) { derivedStateOf { state.isActive } }
     if (!active) return
 
@@ -313,65 +318,50 @@ internal fun ProfileMorphHost(
         modifier = Modifier
             .fillMaxSize()
             .onPlaced { state.target.root = it }
-            // the overlay takes every touch, so nothing reaches the Mochy page underneath
             .pointerInput(Unit) {},
     ) {
-        val name = idCardName(username)
+        val displayName = signedIn?.me?.name?.takeIf { it.isNotBlank() } ?: idCardName(username)
+        val displayPhoto: Any? = photo ?: signedIn?.me?.avatar
         val nameMaxWidth = maxWidth - HomeContentInset * 2
-        val nameStyle = rememberProfileNameStyle(name, nameMaxWidth)
-        ProfileBackdrop(state)
-        UserProfilePage(state, username, photo, cardNumber, nameStyle, navController, viewModel)
-        FlyingParts(state, name, photo, cardNumber, nameStyle, nameMaxWidth)
+
+        ProfileBackdrop(state, dots = signedIn != null)
+        SocialsContent(
+            navController = navController,
+            onListenTogether = { local -> menuState.showListenTogetherSheet(local, navController) },
+            onClose = { state.close() },
+            morphState = state,
+        )
+        if (signedIn != null) {
+            FlyingParts(state, displayName, displayPhoto, cardNumber, nameMaxWidth)
+        }
     }
 }
 
-// on its own so the phase it reads doesn't recompose the whole page
 @Composable
 private fun ProfileBackHandler(state: ProfileMorphState) {
     BackHandler(enabled = state.phase == ProfilePhase.Opening || state.phase == ProfilePhase.Open) { state.close() }
 }
 
-/** Black, then the dots a beat behind it, so the Mochy page's own dots never sit on top of these. */
 @Composable
-private fun ProfileBackdrop(state: ProfileMorphState) {
+private fun ProfileBackdrop(state: ProfileMorphState, dots: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind { drawRect(Color.Black, alpha = state.backdrop.value) }
-            .recapDots(color = { ProfileDots }, alpha = { state.backdrop.value * state.backdrop.value }),
+            .then(
+                if (dots) Modifier.recapDots(color = { ProfileDots }, alpha = { state.backdrop.value * state.backdrop.value })
+                else Modifier,
+            ),
     )
 }
 
-/** The big name: 60sp, smaller when it wouldn't fit on one line, never below 34sp (then it ends in "…"). */
-@Composable
-private fun rememberProfileNameStyle(name: String, maxWidth: Dp): TextStyle {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    return remember(name, maxWidth, density) {
-        val maxPx = with(density) { maxWidth.roundToPx() }
-        val width = measurer.measure(name, ProfileNameStyle, maxLines = 1, softWrap = false).size.width
-        if (width <= maxPx) {
-            ProfileNameStyle
-        } else {
-            val fitted = ProfileNameStyle.fontSize.value * maxPx / width * 0.98f
-            ProfileNameStyle.copy(fontSize = fitted.coerceAtLeast(MinNameSp).sp)
-        }
-    }
-}
-
-private const val MinNameSp = 34f
-
-/**
- * The copies that fly between the card and the page. They share one layer that leans the way the
- * card does, around the card's middle, and straightens out as they leave it.
- */
+// copies that fly between the id card and your social profile while sharing the card's takeoff tilt
 @Composable
 private fun FlyingParts(
     state: ProfileMorphState,
     name: String,
     photo: Any?,
     cardNumber: String,
-    nameStyle: TextStyle,
     nameMaxWidth: Dp,
 ) {
     LaunchedEffect(photo) { if (photo == null) state.flyingPhotoReady = true }
@@ -385,13 +375,12 @@ private fun FlyingParts(
                 rotationX = state.cardTiltX * lean
                 rotationY = state.cardTiltY * lean
                 transformOrigin = TransformOrigin(pivot.x / size.width, pivot.y / size.height)
-                // the card's own camera, so the lean matches it exactly at take-off
                 cameraDistance = 14f * density
             },
     ) {
         Box(
             modifier = Modifier
-                .size(ProfilePhotoSize)
+                .size(124.dp)
                 .graphicsLayer { flyPhoto(state) }
                 .background(ProfilePhotoGrey),
         ) {
@@ -408,7 +397,7 @@ private fun FlyingParts(
         }
         Text(
             text = name,
-            style = nameStyle,
+            style = SocialFlyingNameStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { state.flyingNameLayout = it },
@@ -418,6 +407,7 @@ private fun FlyingParts(
                     flyText(state, state.name.value, state.card.name, state.card.nameLayout, state.target.name, state.target.nameLayout, state.flyingNameLayout, leadX = true)
                 },
         )
+        // dissolves the card number cleanly at takeoff since the social profile doesn't show usr#
         Text(
             text = profileTag(cardNumber),
             style = ProfileTagStyle,
@@ -425,16 +415,14 @@ private fun FlyingParts(
             softWrap = false,
             onTextLayout = { state.flyingNumberLayout = it },
             modifier = Modifier.graphicsLayer {
-                flyText(state, state.number.value, state.card.number, state.card.numberLayout, state.target.number, state.target.numberLayout, state.flyingNumberLayout, leadX = false)
+                dissolveCardNumber(state, state.card.number, state.card.numberLayout, state.flyingNumberLayout)
             },
         )
     }
 }
 
-/** Bends a straight line into a soft curve: one axis gets most of the way there before the other. */
 private fun lead(t: Float): Float = 1f - (1f - t).pow(1.35f)
 
-/** The photo copy: from the card's circle to the page's, rising first, then settling to the left. */
 private fun GraphicsLayerScope.flyPhoto(state: ProfileMorphState) {
     val fromPart = state.card.photo
     val toPart = state.target.photo
@@ -456,10 +444,6 @@ private fun GraphicsLayerScope.flyPhoto(state: ProfileMorphState) {
     clip = true
 }
 
-/**
- * A text copy, pinned by its baseline's left end: it starts on the card's line at the card's size
- * and ends on the page's line at the page's size, growing in between.
- */
 private fun GraphicsLayerScope.flyText(
     state: ProfileMorphState,
     t: Float,
@@ -489,4 +473,31 @@ private fun GraphicsLayerScope.flyText(
     scaleX = scale
     scaleY = scale
     transformOrigin = TransformOrigin(0f, 0f)
+}
+
+private fun GraphicsLayerScope.dissolveCardNumber(
+    state: ProfileMorphState,
+    fromPart: LayoutCoordinates?,
+    fromLayout: TextLayoutResult?,
+    ownLayout: TextLayoutResult?,
+) {
+    if (fromLayout == null || ownLayout == null) {
+        alpha = 0f
+        return
+    }
+    val from = state.onCard(fromPart, Offset(0f, fromLayout.firstBaseline))
+    val fromSize = fromLayout.layoutInput.style.fontSize
+    val ownSize = ownLayout.layoutInput.style.fontSize
+    if (from == null || !fromSize.isSp || !ownSize.isSp) {
+        alpha = 0f
+        return
+    }
+    val t = state.number.value
+    val scale = fromSize.toPx() * state.pageScale / ownSize.toPx()
+    translationX = from.x
+    translationY = from.y - ownLayout.firstBaseline * scale - t * 18f * density
+    scaleX = scale
+    scaleY = scale
+    transformOrigin = TransformOrigin(0f, 0f)
+    alpha = (1f - t * 2.4f).coerceIn(0f, 1f)
 }

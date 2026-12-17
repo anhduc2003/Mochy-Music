@@ -1,8 +1,4 @@
-// LibraryCollection.kt
-//
-// The page behind All Songs, Albums, Artists and Playlists: the title with how much is there and how
-// long it runs, Play / shuffle / search, a list or grid switch, and the A-Z rail down the side. Everything the list needs (sorting thousands of
-// titles into letters, Japanese and all) is worked out off the main thread.
+// the page behind all songs, albums, artists and playlists, the title with how much is there and how long it runs, play, shuffle and search, a list or grid switch and the a to z rail down the side, and everything the list needs like sorting thousands of titles into letters is worked out off the main thread
 
 package com.mochyy.mochymusic.ui.screens.library
 
@@ -29,8 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +70,9 @@ import com.mochyy.mochymusic.ui.component.detail.playlistCompactHeaderHeight
 import com.mochyy.mochymusic.ui.screens.playlist.GeneratedGroupHeader
 import com.mochyy.mochymusic.ui.screens.playlist.GeneratedNoResults
 import com.mochyy.mochymusic.ui.screens.playlist.GeneratedSearchCapsule
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.backToMain
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -98,7 +95,7 @@ data class CollectionEntry(
 )
 
 private const val GridColumns = 3
-private val TileShape = RoundedCornerShape(14.dp)
+private val TileShape by squarable { RoundedCornerShape(14.dp) }
 
 private sealed interface CollectionRow<out T> {
     val key: String
@@ -163,10 +160,30 @@ private fun <T> layoutOf(
     )
 }
 
-/**
- * the page itself. [onOpen] and [onPlay] get the items in the order shown, so a tap or Play queues
- * what's on screen. [pageKey] remembers this page's list or grid choice on its own.
- */
+// caches the last layout per collection page so opening playlists, albums or artists skips loading bones
+private object LibraryCollectionLayoutCache {
+    private class CachedEntry(val items: List<*>, val grid: Boolean, val layout: CollectionLayout<*>)
+
+    private val entries = HashMap<String, CachedEntry>(6)
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T> get(pageKey: String, items: List<T>, query: String, grid: Boolean): CollectionLayout<T>? {
+        if (query.isNotBlank()) return null
+        val hit = synchronized(entries) { entries[pageKey] } ?: return null
+        if (hit.grid != grid) return null
+        if (hit.items === items || (hit.items.size == items.size && hit.items.firstOrNull() == items.firstOrNull() && hit.items.lastOrNull() == items.lastOrNull())) {
+            return hit.layout as? CollectionLayout<T>
+        }
+        return null
+    }
+
+    fun <T> put(pageKey: String, items: List<T>, query: String, grid: Boolean, layout: CollectionLayout<T>) {
+        if (query.isNotBlank()) return
+        synchronized(entries) { entries[pageKey] = CachedEntry(items, grid, layout) }
+    }
+}
+
+// the page itself, open and play get the items in the order shown so a tap or play queues what's on screen, and the page key remembers this page's list or grid choice on its own
 @Composable
 fun <T> LibraryCollectionPage(
     title: String,
@@ -199,8 +216,18 @@ fun <T> LibraryCollectionPage(
     // a letter picked on the rail glides in just under the collapsed bar instead of hiding behind it
     val glide = rememberIndexGlide(listState, landing = indexLandingUnderBar())
 
-    val layout by produceState<CollectionLayout<T>?>(null, items, query.text, grid) {
-        value = withContext(Dispatchers.Default) { layoutOf(items, toEntry, query.text, grid, secondsOf) }
+    val initialLayout = remember(pageKey, items, query.text, grid) {
+        LibraryCollectionLayoutCache.get(pageKey, items, query.text, grid)
+    }
+    val layout by produceState<CollectionLayout<T>?>(initialLayout, pageKey, items, query.text, grid) {
+        val hit = LibraryCollectionLayoutCache.get(pageKey, items, query.text, grid)
+        if (hit != null) {
+            value = hit
+        } else {
+            val built = withContext(Dispatchers.Default) { layoutOf(items, toEntry, query.text, grid, secondsOf) }
+            LibraryCollectionLayoutCache.put(pageKey, items, query.text, grid, built)
+            value = built
+        }
     }
 
     if (searching) {

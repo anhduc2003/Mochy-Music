@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.link
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.mochyy.mochymusic.constants.PlayerStyle
@@ -12,9 +13,12 @@ import com.mochyy.mochymusic.constants.PlayerStyleKey
 import com.mochyy.mochymusic.extensions.metadata
 import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.extensions.togglePlayPause
+import com.mochyy.mochymusic.link.remote.RemoteControlEntryPoint
 import com.mochyy.mochymusic.playback.PlayerConnection
 import com.mochyy.mochymusic.playback.queues.ListQueue
+import com.mochyy.mochymusic.ui.player.info.streamCardsNow
 import com.mochyy.mochymusic.utils.dataStore
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -31,6 +35,18 @@ internal class LinkControlRoutes(
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val settings = LinkSettings(context)
+    private var incomingHandoff: Pair<String, Long>? = null
+    private var stagedHandoff: StagedHandoff? = null
+
+    private data class StagedHandoff(
+        val token: String, val song: String, val index: Int, val size: Int, val position: Long, val deadline: Long,
+    ) {
+        fun ready(player: Player): Boolean =
+            SystemClock.elapsedRealtime() <= deadline && player.currentMediaItem?.mediaId == song &&
+                player.currentMediaItemIndex == index && player.mediaItemCount == size &&
+                player.playbackState == Player.STATE_READY && !player.playWhenReady &&
+                player.currentPosition in (position - 500L)..(position + 500L)
+    }
 
     // asked of the system, so worked out on the first call instead of while the app starts
     private val styles by lazy { LinkSettings.stylesOn(this.context) }
@@ -40,22 +56,51 @@ internal class LinkControlRoutes(
         val body = if (request.method == "POST") runCatching { JSONObject(request.bodyText()) }.getOrNull() ?: JSONObject() else JSONObject()
         return when (request.path) {
             "/now" -> LinkResponse.json(now(connection).toString())
+            "/playback" -> LinkResponse.json(now(connection, fullQueue = true).toString())
             "/play" -> {
                 val songs = LinkSongs.listFromJson(body.optJSONArray("songs"))
                 if (songs.isEmpty()) return LinkResponse.status(400)
                 val start = body.optInt("index").coerceIn(0, songs.lastIndex)
+                val token = body.optString("handoff")
+                val stage = body.optBoolean("stage") && token.isNotBlank() && !context.isTelevision()
+                val position = body.optLong("position").coerceAtLeast(0L)
                 onMain {
+                    stagedHandoff = if (stage) {
+                        StagedHandoff(token, songs[start].id, start, songs.size, position, SystemClock.elapsedRealtime() + 30_000L)
+                    } else null
+                    if (!stage && token.isNotBlank() && !context.isTelevision()) {
+                        incomingHandoff = songs[start].id to SystemClock.elapsedRealtime() + 20_000L
+                    } else {
+                        incomingHandoff = null
+                    }
                     connection.service.playQueue(
                         ListQueue(
                             title = body.optString("title").ifBlank { null },
                             items = songs.map { it.toMediaItem() },
                             startIndex = start,
-                            position = body.optLong("position"),
+                            position = position,
+                            exactHandoff = stage,
                         ),
+                        playWhenReady = !stage,
                     )
                     onOpenPlayer()
                 }
                 ok()
+            }
+            "/handoff" -> {
+                var committed = false
+                onMainAndWait {
+                    val staged = stagedHandoff
+                    if (staged != null && staged.token == body.optString("handoff") && staged.ready(connection.player)) {
+                        stagedHandoff = null
+                        val remote = EntryPointAccessors.fromApplication(context, RemoteControlEntryPoint::class.java).remoteControl()
+                        remote.stop()
+                        connection.seekToHere(body.optLong("position", staged.position).coerceAtLeast(0L))
+                        connection.player.playWhenReady = body.optBoolean("playing")
+                        committed = true
+                    }
+                }
+                if (committed) ok() else LinkResponse.status(409)
             }
             "/next" -> {
                 val songs = LinkSongs.listFromJson(body.optJSONArray("songs"))
@@ -98,29 +143,63 @@ internal class LinkControlRoutes(
                 ok()
             }
             "/settings" -> {
-                if (request.method == "POST" && !settings.write(body.optString("key"), body.opt("value"))) return LinkResponse.status(400)
+                // a controller's settings land here as a whole set, one key at a time from an older phone
+                val values = body.optJSONObject("values")
+                when {
+                    request.method != "POST" -> Unit
+                    values != null -> settings.writeAll(values)
+                    !settings.write(body.optString("key"), body.opt("value")) -> return LinkResponse.status(400)
+                }
                 LinkResponse.json(JSONObject().put("settings", settings.read()).toString())
             }
             else -> LinkResponse.status(404)
         }
     }
 
+    // always this phone's own player, so one that is itself steering something doesn't pass the button on
     private fun control(connection: PlayerConnection, body: JSONObject): LinkResponse {
         val position = body.optLong("position", -1L)
-        when (body.optString("action")) {
+        when (val action = body.optString("action")) {
             "sync" -> onSync()
+            "like" -> like(connection, if (body.has("value")) body.optBoolean("value") else null)
             else -> onMain {
-                when (body.optString("action")) {
+                when (action) {
                     "toggle" -> connection.player.togglePlayPause()
-                    "play" -> connection.play()
-                    "pause" -> connection.pause()
-                    "next" -> connection.seekToNext()
-                    "previous" -> connection.seekToPrevious()
-                    "seek" -> if (position >= 0) connection.seekTo(position)
+                    "play" -> connection.playHere()
+                    "pause" -> {
+                        val player = connection.player
+                        if (body.isNull("expectedSong")) {
+                            connection.pauseHere()
+                        } else if (body.optString("expectedSong") == player.currentMediaItem?.mediaId &&
+                            (body.isNull("expectedIndex") || body.optInt("expectedIndex") == player.currentMediaItemIndex)) {
+                            // The manual pause fades out and rewinds afterwards. A handoff needs one stable position.
+                            connection.service.transport.cancel()
+                            player.pause()
+                        }
+                    }
+                    "next" -> connection.seekToNextHere()
+                    "previous" -> connection.seekToPreviousHere()
+                    "seek" -> if (position >= 0) connection.seekToHere(position)
                     "volume" -> setVolume(connection, body.optDouble("value", -1.0))
                     "volume_up" -> stepVolume(connection, up = true)
                     "volume_down" -> stepVolume(connection, up = false)
-                    "like" -> connection.toggleLike()
+                    "shuffle" -> connection.player.shuffleModeEnabled = body.optBoolean("value", !connection.player.shuffleModeEnabled)
+                    "repeat" -> body.optInt("value", -1).takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL }?.let { connection.player.repeatMode = it }
+                    "video" -> {
+                        val on = body.optBoolean("value", !(LinkPlayer.remoteVideo.value ?: false))
+                        LinkPlayer.setRemoteVideo(on)
+                    }
+                    "radio" -> runCatching { connection.service.startRadioSeamlessly() }
+                    "sleep_timer" -> {
+                        val payload = body.optJSONObject("value")
+                        val timer = connection.service.sleepTimer
+                        when {
+                            payload == null -> Unit
+                            payload.optBoolean("clear") -> timer.clear()
+                            payload.optBoolean("endOfSong") -> timer.start(-1)
+                            payload.optLong("seconds", 0L) > 0L -> timer.startSeconds(payload.optLong("seconds"))
+                        }
+                    }
                     "open" -> onOpenPlayer()
                 }
             }
@@ -128,28 +207,71 @@ internal class LinkControlRoutes(
         return ok()
     }
 
+    // a controller that says which way it wants the heart only flips it when it isn't that way yet, so the two can't end up opposite
+    private fun like(connection: PlayerConnection, wanted: Boolean?) {
+        var songId: String? = null
+        onMainAndWait { songId = connection.player.currentMediaItem?.mediaId }
+        val liked = songId?.let { id -> runCatching { connection.database.getSongByIdBlocking(id)?.song?.liked }.getOrNull() } == true
+        if (wanted == null || wanted != liked) onMain { connection.toggleLikeHere() }
+    }
+
     // what this device is playing and what comes after it, read on the main thread where the player lives
-    private fun now(connection: PlayerConnection): JSONObject {
+    private fun now(connection: PlayerConnection, fullQueue: Boolean = false): JSONObject {
         var json = JSONObject()
         onMainAndWait {
             val player = connection.player
-            val song = connection.mediaMetadata.value
+            val song = connection.localMetadata
+            incomingHandoff?.let { (expected, deadline) ->
+                if (SystemClock.elapsedRealtime() > deadline) {
+                    incomingHandoff = null
+                } else if (song?.id == expected && player.isPlaying) {
+                    incomingHandoff = null
+                    EntryPointAccessors.fromApplication(context, RemoteControlEntryPoint::class.java)
+                        .remoteControl().stop()
+                }
+            }
             json = JSONObject()
-                .put("playing", connection.isPlaying.value)
+                .put("playing", player.isPlaying)
+                .put("playWhenReady", player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+                .put("handoffVersion", 1)
+                .put("shuffle", player.shuffleModeEnabled)
+                .put("repeat", player.repeatMode)
                 .put("position", player.currentPosition.coerceAtLeast(0L))
                 .put("duration", player.duration.coerceAtLeast(0L))
                 .put("index", player.currentMediaItemIndex)
                 .put("volume", volumeOf(connection))
                 .put("upNext", upNext(player))
                 .apply { song?.let { put("song", LinkSongs.toJson(it)) } }
+            stagedHandoff?.let { staged ->
+                if (SystemClock.elapsedRealtime() > staged.deadline) {
+                    stagedHandoff = null
+                } else {
+                    json.put("handoff", staged.token).put("ready", staged.ready(player))
+                    player.playerError?.message?.let { json.put("handoffError", it) }
+                }
+            }
+            if (fullQueue) {
+                val queue = player.handoffQueue()
+                json.put("songs", LinkSongs.listToJson(queue.songs)).put("queueIndex", queue.index)
+            }
         }
         val songId = json.optJSONObject("song")?.optString("id")
         val liked = songId?.let { id -> runCatching { connection.database.getSongByIdBlocking(id)?.song?.liked }.getOrNull() } == true
         val style = runBlocking { context.dataStore.data.first()[PlayerStyleKey] }
+        songId?.let { id -> streamOf(connection, id, json.optLong("duration"))?.let { json.put("stream", it) } }
         return json
             .put("liked", liked)
             .put("style", style ?: PlayerStyle.FLAGSHIP.name)
             .put("styles", JSONArray(styles.map { JSONObject().put("name", it.name).put("label", it.selectorName) }))
+    }
+
+    // the stream info cards for the song playing here, so a computer steering this phone shows what this phone's own sheet would
+    private fun streamOf(connection: PlayerConnection, songId: String, durationMs: Long): JSONObject? {
+        val service = connection.service
+        val from = service.playingFrom.value[songId] ?: return null
+        val cards = runCatching { streamCardsNow(context, service, songId, durationMs) }.getOrNull() ?: return null
+        val wire = JSONArray(cards.map { card -> JSONObject().put("title", card.title).put("lines", JSONArray(card.lines.map { (label, value) -> JSONArray().put(label).put(value) })) })
+        return JSONObject().put("songId", songId).put("provider", from.name).put("cards", wire)
     }
 
     // the device's media volume as a share of its range, the one its own volume keys move; a tv with a fixed volume gives mochy's own instead
@@ -171,7 +293,9 @@ internal class LinkControlRoutes(
             connection.service.playerVolume.value = value.toFloat()
             return
         }
-        player.setDeviceVolume(info.minVolume + kotlin.math.round(value * range).toInt(), C.VOLUME_FLAG_SHOW_UI)
+        runCatching {
+            player.setDeviceVolume(info.minVolume + kotlin.math.round(value * range).toInt(), C.VOLUME_FLAG_SHOW_UI)
+        }
     }
 
     // one of the device's own volume steps, what its remote's volume key does
@@ -183,7 +307,9 @@ internal class LinkControlRoutes(
             volume.value = (volume.value + if (up) AppVolumeStep else -AppVolumeStep).coerceIn(0f, 1f)
             return
         }
-        if (up) player.increaseDeviceVolume(C.VOLUME_FLAG_SHOW_UI) else player.decreaseDeviceVolume(C.VOLUME_FLAG_SHOW_UI)
+        runCatching {
+            if (up) player.increaseDeviceVolume(C.VOLUME_FLAG_SHOW_UI) else player.decreaseDeviceVolume(C.VOLUME_FLAG_SHOW_UI)
+        }
     }
 
     // the songs still to play, in the order they will, shuffle included

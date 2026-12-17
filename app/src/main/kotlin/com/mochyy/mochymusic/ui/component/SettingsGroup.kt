@@ -3,8 +3,6 @@
 package com.mochyy.mochymusic.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -12,10 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import com.mochyy.mochymusic.R
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.layout.onPlaced
@@ -29,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -39,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,6 +45,16 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.squarable
+import com.mochyy.mochymusic.ui.utils.animateFloatOnChange
+
+private val ClassicCardShape by squarable { RoundedCornerShape(20.dp) }
+private val GroupedCardShape by squarable { RoundedCornerShape(28.dp) }
+private val ClusterPillShape by squarable { RoundedCornerShape(22.dp) }
+private val HighlightFadeSpec = tween<Float>(durationMillis = 450)
+private val ClusterPillSpec = tween<Float>(durationMillis = 300)
 
 enum class SettingsGroupStyle {
 
@@ -91,24 +96,20 @@ private fun ClassicItems(items: List<SettingsItem>) {
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
-        val visibleItems = items.filter { it.isVisible }
+        val cardColor = LookTheme.cardFill(com.mochyy.mochymusic.ui.screens.search.SearchColors.Field)
         items.forEach { item ->
             AnimatedVisibility(
                 visible = item.isVisible,
                 enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
                 exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
             ) {
-
-                val shape = RoundedCornerShape(20.dp)
-
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
-                    shape = shape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = com.mochyy.mochymusic.ui.screens.search.SearchColors.Field
-                    ),
+                    shape = ClassicCardShape,
+                    colors = CardDefaults.cardColors(containerColor = cardColor),
+                    border = LookTheme.border,
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     SettingsItemRow(item = item, style = SettingsGroupStyle.Classic)
@@ -124,7 +125,7 @@ private class ItemCluster(
 )
 
 private fun clusterItems(items: List<SettingsItem>): List<ItemCluster> {
-    val clusters = mutableListOf<ItemCluster>()
+    val clusters = ArrayList<ItemCluster>(items.size)
     items.forEach { item ->
         if (item.isSubOption && clusters.isNotEmpty()) {
             clusters.last().subs += item
@@ -137,14 +138,15 @@ private fun clusterItems(items: List<SettingsItem>): List<ItemCluster> {
 
 @Composable
 private fun GroupedItems(items: List<SettingsItem>) {
-    val clusters = clusterItems(items)
+    val clusters = remember(items) { clusterItems(items) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
+        shape = GroupedCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = com.mochyy.mochymusic.ui.screens.search.SearchColors.Field
+            containerColor = LookTheme.cardFill(com.mochyy.mochymusic.ui.screens.search.SearchColors.Field)
         ),
+        border = LookTheme.border,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -163,28 +165,27 @@ private fun GroupedItems(items: List<SettingsItem>) {
 
 @Composable
 private fun ClusterRows(cluster: ItemCluster) {
+    // skip the animated sub-option pill container altogether when a row has no sub-options
+    if (cluster.subs.isEmpty()) {
+        SettingsItemRow(item = cluster.parent, style = SettingsGroupStyle.Grouped)
+        return
+    }
     val hasVisibleSubs = cluster.subs.any { it.isVisible }
-
-    val pillAlpha by animateFloatAsState(
-        targetValue = if (hasVisibleSubs) 1f else 0f,
-        animationSpec = tween(300),
-        label = "pillAlpha"
-    )
-    val pillInset by animateDpAsState(
-        targetValue = if (hasVisibleSubs) 6.dp else 0.dp,
-        animationSpec = tween(300),
-        label = "pillInset"
-    )
-
-    // Expanded sub-menu background slightly brighter than accent surface
-    val pillColor = Color(0xFF282830).copy(alpha = pillAlpha)
+    val pillProgress = animateFloatOnChange(if (hasVisibleSubs) 1f else 0f, ClusterPillSpec)
+    val pillBase = LookTheme.cardFill(Color(0xFF282830))
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = pillInset, vertical = pillInset / 2)
-            .clip(RoundedCornerShape(22.dp))
-            .background(pillColor)
+            .padding(
+                horizontal = 6.dp * pillProgress.value,
+                vertical = 3.dp * pillProgress.value,
+            )
+            .clip(ClusterPillShape)
+            .drawBehind {
+                val a = pillProgress.value
+                if (a > 0.002f) drawRect(pillBase.copy(alpha = pillBase.alpha * a))
+            }
     ) {
         Column {
             SettingsItemRow(item = cluster.parent, style = SettingsGroupStyle.Grouped)
@@ -207,59 +208,53 @@ private fun SettingsItemRow(
     item: SettingsItem,
     style: SettingsGroupStyle,
 ) {
-    // app behaviour can hide the line under each title, holding the row still shows it
-    val (hideDescriptions) = com.mochyy.mochymusic.utils.rememberPreference(
-        com.mochyy.mochymusic.constants.HideSettingsDescriptionsKey,
-        defaultValue = true,
-    )
-    // a row arrived at from search or a related link claims the request once, scrolls into view and flashes
+    // a row arrived at from search or a related link claims the request once, scrolls into view and flashes without spawning idle coroutines on every row
     val key = item.highlightKey
-    val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val settingsScroll = LocalSettingsScroll.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val placement = remember { SettingsPlacement() }
-    androidx.compose.runtime.LaunchedEffect(key) {
-        if (key == null) return@LaunchedEffect
-        // watched, not keyed on: clearing the request restarted the effect, so the row never scrolled and stayed lit
-        androidx.compose.runtime.snapshotFlow { SettingsHighlight.pending }.collect { pending ->
-            if (pending != key) return@collect
-            SettingsHighlight.pending = null
-            SettingsHighlight.active = key
-            // let the page finish opening first, or it scrolls while still sliding in
-            kotlinx.coroutines.delay(320)
-            val target = placement.coords
-            if (settingsScroll != null && target != null) settingsScroll.reveal(target, density) else requester.bringIntoView()
-            kotlinx.coroutines.delay(2400)
-            if (SettingsHighlight.active == key) SettingsHighlight.active = null
+    val highlightModifier = if (key != null) {
+        val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+        val settingsScroll = LocalSettingsScroll.current
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val placement = remember { SettingsPlacement() }
+        val isPending by remember(key) { derivedStateOf { SettingsHighlight.pending == key } }
+        val isFlashing by remember(key) { derivedStateOf { SettingsHighlight.active == key } }
+        if (isPending) {
+            androidx.compose.runtime.LaunchedEffect(key) {
+                if (SettingsHighlight.pending != key) return@LaunchedEffect
+                SettingsHighlight.pending = null
+                SettingsHighlight.active = key
+                // let the page finish opening first, or it scrolls while still sliding in
+                kotlinx.coroutines.delay(320)
+                val target = placement.coords
+                if (settingsScroll != null && target != null) settingsScroll.reveal(target, density) else requester.bringIntoView()
+                kotlinx.coroutines.delay(2400)
+                if (SettingsHighlight.active == key) SettingsHighlight.active = null
+            }
         }
-    }
-
-    val isFlashing = key != null && SettingsHighlight.active == key
-    val highlightAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isFlashing) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 450),
-        label = "settingsHighlight",
-    )
-    val highlightColor = MaterialTheme.colorScheme.primary
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        val highlightAlpha = animateFloatOnChange(if (isFlashing) 1f else 0f, HighlightFadeSpec)
+        val highlightColor = MaterialTheme.colorScheme.primary
+        Modifier
             .bringIntoViewRequester(requester)
             .onPlaced { placement.coords = it }
             .drawBehind {
-                if (highlightAlpha > 0.01f) {
-                    drawRect(color = highlightColor.copy(alpha = 0.22f * highlightAlpha))
+                val a = highlightAlpha.value
+                if (a > 0.01f) {
+                    drawRect(color = highlightColor.copy(alpha = 0.22f * a))
                 }
             }
-            .combinedClickable(
-                enabled = item.enabled && (item.onClick != null || item.descriptionText != null),
-                onClick = { item.onClick?.invoke() },
-                // holding a row shows its whole description, since the line under it is cut to one
-                onLongClick = (item.detail ?: item.descriptionText)?.let { full ->
-                    { TopToaster.show(full, iconRes = R.drawable.info) }
-                },
-            )
+    } else {
+        Modifier
+    }
+
+    val haptics = LocalMochyHaptics.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(highlightModifier)
+            .clickable(enabled = item.enabled && item.onClick != null) {
+                item.onClick?.invoke()
+                // fired after onClick so switch rows play their toggle cue and debounce catches the trailing tap
+                haptics.play(HapticCue.TAP)
+            }
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -268,7 +263,7 @@ private fun SettingsItemRow(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clip(com.mochyy.mochymusic.ui.theme.CircleShape)
                     .background(Color(0xFFE5E5EA)),
                 contentAlignment = Alignment.Center
             ) {
@@ -348,7 +343,7 @@ private fun SettingsItemRow(
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
 
-            if (item.descriptionText != null && !hideDescriptions) {
+            if (item.descriptionText != null) {
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = item.descriptionText,
@@ -382,9 +377,8 @@ data class SettingsItem(
     val title: @Composable () -> Unit,
     val description: (@Composable () -> Unit)? = null,
 
+    // a live value under the title, like the picked language or a signed-in account
     val descriptionText: String? = null,
-    /** The whole description, shown when the row is held; [descriptionText] is the short line. */
-    val detail: String? = null,
     val trailingContent: (@Composable () -> Unit)? = null,
     val showBadge: Boolean = false,
     val isHighlighted: Boolean = false,

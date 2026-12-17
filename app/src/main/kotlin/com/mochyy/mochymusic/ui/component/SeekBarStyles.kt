@@ -22,17 +22,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.R
 import kotlin.math.sin
 
-/**
- * Seek bar appearance, chosen per player style.
- *
- * The wavy variants are drawn as a [Path] rather than an AGSL shader, so unlike the lyrics glow
- * they animate identically on every supported Android version.
- */
+// seek bar appearance chosen per player style, the wavy variants are drawn as a path and not a shader so they animate the same on every supported android version
 /** [displayName] is the plain English name; the UI shows [labelRes], which follows the app language. */
 enum class SeekBarStyle(val displayName: String, @StringRes val labelRes: Int) {
     DEFAULT("Default", R.string.pc_style_default),
@@ -57,12 +54,7 @@ private const val LoadingSweepPeak = 0.7f
 /** Eases in and out of each pass, so the light speeds across the middle and slows at the ends. */
 private val LoadingSweepEasing = CubicBezierEasing(0.45f, 0f, 0.25f, 1f)
 
-/**
- * Draws the seek bar for [style].
- *
- * [fraction] is playback position in 0..1. [active] lifts the bar while the user is dragging,
- * matching the existing default track's behaviour.
- */
+// draws the seek bar for the style, fraction is the playback position from 0 to 1 and active lifts the bar while the user is dragging like the default track
 @Composable
 fun SeekBarTrack(
     style: SeekBarStyle,
@@ -87,11 +79,7 @@ fun SeekBarTrack(
     )
 }
 
-/**
- * Same bar, but [fractionProvider] is read while drawing, so a moving position redraws the bar
- * without recomposing whatever holds it. [clockRunning] false holds the wave and sweep still
- * (the player is collapsed and the bar can't be seen).
- */
+// same bar but the fraction is read while drawing so a moving position redraws the bar without recomposing whatever holds it, a stopped clock holds the wave and sweep still when the player is collapsed
 @Composable
 fun SeekBarTrack(
     style: SeekBarStyle,
@@ -114,26 +102,27 @@ fun SeekBarTrack(
     )
     val expand = expandProvider ?: { ownExpand.value }
 
-    // The wave flattens out when playback is paused, the user grabs the bar, or the track is still
-    // loading, so the shape always reflects whether audio is actually moving.
-    val waveScale by animateFloatAsState(
+    // the wave flattens out when playback is paused, the user grabs the bar or the track is loading, so the shape always shows whether audio is moving
+    val waveScaleState = animateFloatAsState(
         targetValue = if (animateWave && !active && !loading) 1f else 0f,
         animationSpec = tween(durationMillis = 320),
         label = "seekWaveScale",
     )
-    val loadingAlpha by animateFloatAsState(
+    val loadingAlphaState = animateFloatAsState(
         targetValue = if (loading) 1f else 0f,
         animationSpec = tween(durationMillis = if (loading) 320 else 220),
         label = "seekLoading",
     )
 
-    // One clock for the wave and the loading sweep, running only while one of them is on screen.
-    // This used to be an infinite transition that never stopped, so the bar - and the frame loop
-    // with it - redrew every frame even with the music paused and the bar flat.
-    val needsClock = (wavy && waveScale > 0f) || (wavy && animateWave && !active && !loading) ||
-        loading || loadingAlpha > 0f
+    // derived so animating waveScale or loadingAlpha redraws the canvas without recomposing the track at 120 hz
+    val needsClock by remember(wavy, animateWave, active, loading) {
+        androidx.compose.runtime.derivedStateOf {
+            (wavy && waveScaleState.value > 0f) || (wavy && animateWave && !active && !loading) ||
+                loading || loadingAlphaState.value > 0f
+        }
+    }
     val clockMs = remember { mutableLongStateOf(0L) }
-    val wavePath = remember { Path() }
+    val waveCache = remember { WavyPathCache() }
     LaunchedEffect(needsClock, clockRunning) {
         if (!needsClock || !clockRunning) return@LaunchedEffect
         // the clock is absolute time, so catch up now instead of showing the old phase for a frame
@@ -157,6 +146,8 @@ fun SeekBarTrack(
     ) {
         val f = fractionProvider().coerceIn(0f, 1f)
         val open = expand()
+        val waveScale = waveScaleState.value
+        val loadingAlpha = loadingAlphaState.value
         val phase = if (wavy && waveScale > 0f) {
             (clockMs.longValue % WaveSpeedMillis) / WaveSpeedMillis.toFloat()
         } else {
@@ -166,7 +157,7 @@ fun SeekBarTrack(
             SeekBarStyle.DEFAULT -> drawDefaultTrack(f, open, activeColor, inactiveColor)
             SeekBarStyle.PLAIN -> drawPlainTrack(f, open, activeColor, inactiveColor)
             SeekBarStyle.M3_EXPRESSIVE -> drawWavyTrack(
-                path = wavePath,
+                cache = waveCache,
                 fraction = f,
                 open = open,
                 phase = phase,
@@ -176,7 +167,7 @@ fun SeekBarTrack(
                 thumb = ThumbShape.ROUND,
             )
             SeekBarStyle.M3_EXPRESSIVE_LINE -> drawWavyTrack(
-                path = wavePath,
+                cache = waveCache,
                 fraction = f,
                 open = open,
                 phase = phase,
@@ -198,10 +189,7 @@ fun SeekBarTrack(
     }
 }
 
-/**
- * A soft light running along the bar while the track loads. It fades in at its leading edge and
- * out at its tail, so it reads as light passing through the bar rather than a block moving on it.
- */
+// a soft light running along the bar while the track loads, fading in at its leading edge and out at its tail so it reads as light passing through the bar
 private fun DrawScope.drawLoadingSweep(progress: Float, color: Color, alpha: Float, thickness: Dp?) {
     val y = size.height / 2f
     val stroke = thickness?.toPx() ?: 4.dp.toPx()
@@ -263,17 +251,20 @@ private fun DrawScope.drawPlainTrack(fraction: Float, open: Float, activeColor: 
     val y = size.height / 2f
     val stroke = heldStroke(open).toPx()
     val thumbRadius = (7f + 1f * open).dp.toPx()
+    // keep the thumb inside [0, size.width] even under offscreen layers (e.g. stream failure overlay)
+    val inset = 8.dp.toPx().coerceAtMost(size.width * 0.5f)
+    val endX = (size.width - inset).coerceAtLeast(inset)
+    val x = inset + (endX - inset) * fraction
     drawLine(
         color = inactiveColor,
-        start = Offset(0f, y),
-        end = Offset(size.width, y),
+        start = Offset(inset, y),
+        end = Offset(endX, y),
         strokeWidth = stroke,
         cap = StrokeCap.Round,
     )
-    val x = size.width * fraction
     drawLine(
         color = activeColor,
-        start = Offset(0f, y),
+        start = Offset(inset, y),
         end = Offset(x, y),
         strokeWidth = stroke,
         cap = StrokeCap.Round,
@@ -281,12 +272,70 @@ private fun DrawScope.drawPlainTrack(fraction: Float, open: Float, activeColor: 
     drawCircle(color = activeColor, radius = thumbRadius, center = Offset(x, y))
 }
 
-/**
- * Material 3's expressive slider: the played portion ripples, the rest stays flat, and the thumb
- * sits on the boundary between them.
- */
+// caches the static multi-period sine path so 120hz wave playback shifts via translate instead of rebuilding vertices each frame
+private class WavyPathCache {
+    val path = Path()
+    private val tipPath = Path()
+    private var cachedWidth = -1f
+    private var cachedY = -1f
+    private var cachedWavelength = -1f
+    private var cachedAmplitude = -1f
+    private var cachedStep = -1f
+    private var cachedStrokeWidth = -1f
+    var strokeStyle = Stroke(width = 1f, cap = StrokeCap.Round)
+        private set
+
+    fun strokeFor(width: Float): Stroke {
+        if (kotlin.math.abs(width - cachedStrokeWidth) > 0.05f) {
+            cachedStrokeWidth = width
+            strokeStyle = Stroke(width = width, cap = StrokeCap.Round)
+        }
+        return strokeStyle
+    }
+
+    fun ensure(width: Float, y: Float, wavelength: Float, amplitude: Float, step: Float) {
+        if (kotlin.math.abs(width - cachedWidth) < 0.5f &&
+            kotlin.math.abs(y - cachedY) < 0.5f &&
+            kotlin.math.abs(wavelength - cachedWavelength) < 0.5f &&
+            kotlin.math.abs(amplitude - cachedAmplitude) < 0.05f &&
+            kotlin.math.abs(step - cachedStep) < 0.05f
+        ) return
+        cachedWidth = width
+        cachedY = y
+        cachedWavelength = wavelength
+        cachedAmplitude = amplitude
+        cachedStep = step
+        path.reset()
+        val span = width + wavelength + step
+        val twoPiOverWave = (2.0 * Math.PI / wavelength).toFloat()
+        path.moveTo(0f, y)
+        var px = step
+        while (px < span) {
+            path.lineTo(px, y + sin(px * twoPiOverWave) * amplitude)
+            px += step
+        }
+        path.lineTo(span, y + sin(span * twoPiOverWave) * amplitude)
+    }
+
+    // builds only the short end segment so the wave ends get true tangent-aligned round caps without slicing a diagonal stroke
+    fun buildSegment(fromX: Float, toX: Float, y: Float, wavelength: Float, amplitude: Float, phase: Float, step: Float): Path {
+        tipPath.reset()
+        val twoPiOverWave = (2.0 * Math.PI / wavelength).toFloat()
+        val phaseRad = phase * 2f * (2f * Math.PI.toFloat())
+        tipPath.moveTo(fromX, y + sin(fromX * twoPiOverWave + phaseRad) * amplitude)
+        var px = fromX + step
+        while (px < toX) {
+            tipPath.lineTo(px, y + sin(px * twoPiOverWave + phaseRad) * amplitude)
+            px += step
+        }
+        tipPath.lineTo(toX, y + sin(toX * twoPiOverWave + phaseRad) * amplitude)
+        return tipPath
+    }
+}
+
+// material 3's expressive slider, the played part ripples, the rest stays flat and the thumb sits on the boundary between them
 private fun DrawScope.drawWavyTrack(
-    path: Path,
+    cache: WavyPathCache,
     fraction: Float,
     open: Float,
     phase: Float,
@@ -304,33 +353,64 @@ private fun DrawScope.drawWavyTrack(
         ThumbShape.ROUND -> 9.dp.toPx()
         ThumbShape.LINE -> 7.dp.toPx()
     }
-    val usable = (size.width - thumbGap).coerceAtLeast(0f)
-    val x = usable * fraction
+    val startX = when (thumb) {
+        ThumbShape.ROUND -> 9.dp.toPx()
+        ThumbShape.LINE -> 3.dp.toPx()
+    }.coerceAtMost(size.width * 0.5f)
+    val endX = (size.width - thumbGap).coerceAtLeast(startX)
+    val usable = (endX - startX).coerceAtLeast(0f)
+    val x = startX + usable * fraction
+    val activeSpan = x - startX
 
-    if (x > 0.5f) {
-        // one path for every frame; reset keeps its memory instead of allocating a new one
-        path.reset()
-        path.apply {
-            moveTo(0f, y)
-            var px = 0f
-            // 2dp steps: fine enough that the curve reads as smooth, coarse enough to stay cheap
-            // when this redraws every frame.
-            val step = 2.dp.toPx()
-            while (px < x) {
-                val t = px / wavelength + phase * 2f
-                lineTo(px, y + sin(t * 2f * Math.PI.toFloat()) * amplitude)
-                px += step
+    if (activeSpan > 0.5f) {
+        if (amplitude <= 0.05f) {
+            drawLine(
+                color = activeColor,
+                start = Offset(startX, y),
+                end = Offset(x, y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        } else {
+            val step = 0.75.dp.toPx()
+            cache.ensure(size.width, y, wavelength, amplitude, step)
+            val strokeStyle = cache.strokeFor(stroke)
+            if (activeSpan <= stroke * 4f) {
+                drawPath(
+                    path = cache.buildSegment(startX, x, y, wavelength, amplitude, phase, step),
+                    color = activeColor,
+                    style = strokeStyle,
+                )
+            } else {
+                val shiftPx = ((phase * 2f) % 1f).let { if (it < 0f) it + 1f else it } * wavelength
+                val clipLeft = startX + stroke
+                val clipRight = x - stroke
+                clipRect(clipLeft, 0f, clipRight, size.height) {
+                    translate(left = -shiftPx) {
+                        drawPath(path = cache.path, color = activeColor, style = strokeStyle)
+                    }
+                }
+                drawPath(
+                    path = cache.buildSegment(startX, startX + stroke * 2f, y, wavelength, amplitude, phase, step),
+                    color = activeColor,
+                    style = strokeStyle,
+                )
+                drawPath(
+                    path = cache.buildSegment(x - stroke * 2f, x, y, wavelength, amplitude, phase, step),
+                    color = activeColor,
+                    style = strokeStyle,
+                )
             }
-            lineTo(x, y + sin((x / wavelength + phase * 2f) * 2f * Math.PI.toFloat()) * amplitude)
         }
-        drawPath(path = path, color = activeColor, style = Stroke(width = stroke, cap = StrokeCap.Round))
     }
 
-    if (x < size.width) {
+    val inactiveStart = (x + thumbGap).coerceAtMost(size.width)
+    val inactiveEnd = (size.width - stroke * 0.5f).coerceAtLeast(0f)
+    if (inactiveStart < inactiveEnd) {
         drawLine(
             color = inactiveColor,
-            start = Offset((x + thumbGap).coerceAtMost(size.width), y),
-            end = Offset(size.width, y),
+            start = Offset(inactiveStart, y),
+            end = Offset(inactiveEnd, y),
             strokeWidth = stroke,
             cap = StrokeCap.Round,
         )

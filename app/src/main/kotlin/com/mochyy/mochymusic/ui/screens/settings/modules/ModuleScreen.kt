@@ -2,6 +2,12 @@
 
 package com.mochyy.mochymusic.ui.screens.settings.modules
 
+import com.mochyy.mochymusic.modules.ModuleFlairs
+import com.mochyy.mochymusic.ui.screens.settings.integrations.rememberImportSyncGuard
+import com.mochyy.mochymusic.ui.screens.settings.appmanager.title
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -19,13 +25,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -40,13 +49,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
@@ -55,11 +62,11 @@ import com.mochyy.mochymusic.module.AccountState
 import com.mochyy.mochymusic.module.ItemListModule
 import com.mochyy.mochymusic.module.ModuleFeature
 import com.mochyy.mochymusic.module.ServerListModule
-import com.mochyy.mochymusic.module.applemusic.AppleMusicModule
-import com.mochyy.mochymusic.module.soundcloud.SoundCloudModule
+import com.mochyy.mochymusic.module.ServiceIds
 import com.mochyy.mochymusic.modules.ModuleEntry
 import com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState
 import com.mochyy.mochymusic.ui.component.coverTintBackground
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.utils.stableStatusBars
 import com.mochyy.mochymusic.viewmodels.ModulesViewModel
@@ -69,29 +76,28 @@ private val BannerHeight = 260.dp
 
 @Composable
 fun ModuleScreen(navController: NavController, id: String, viewModel: ModulesViewModel = hiltViewModel()) {
-    val entries by viewModel.entries.collectAsStateWithLifecycle()
-    // collected once for the page: reading them again inside the body made a new subscription on every recomposition
-    val updating by viewModel.updating.collectAsStateWithLifecycle()
-    val checkingUpdate by viewModel.checkingUpdate.collectAsStateWithLifecycle()
-    val checkingAccount by viewModel.checking.collectAsStateWithLifecycle()
-    val ready by viewModel.ready.collectAsStateWithLifecycle()
+    val entries by viewModel.entries.collectAsState()
     val entry = entries.firstOrNull { it.id == id }
     val context = LocalContext.current
     val overlay = LocalZoomOutOverlayState.current
     val bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val scope = rememberCoroutineScope()
 
+    val guardImports = rememberImportSyncGuard()
+
     fun signIn() {
         val module = entry?.module ?: return
-        overlay.showModuleSignInSheet(module, viewModel) { state ->
-            val message = when (state) {
-                is AccountState.SignedIn -> context.getString(R.string.module_signed_in, module.info.name)
-                is AccountState.Expired -> context.getString(R.string.module_sign_in_refused, module.info.name, state.reason)
-                // the server, not the account: the reason is the whole message
-                is AccountState.Unreachable -> state.reason
-                AccountState.SignedOut -> context.getString(R.string.module_sign_in_refused, module.info.name, "")
+        guardImports(id, module.info.name) {
+            overlay.showModuleSignInSheet(module, viewModel) { state ->
+                val message = when (state) {
+                    is AccountState.SignedIn -> context.getString(R.string.module_signed_in, module.info.name)
+                    is AccountState.Expired -> context.getString(R.string.module_sign_in_refused, module.info.name, state.reason)
+                    // the server, not the account: the reason is the whole message
+                    is AccountState.Unreachable -> state.reason
+                    AccountState.SignedOut -> context.getString(R.string.module_sign_in_refused, module.info.name, "")
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -105,64 +111,60 @@ fun ModuleScreen(navController: NavController, id: String, viewModel: ModulesVie
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (entry == null) {
-                // a module that was removed on another screen, or a link that points at nothing: say so and offer the
-                // way back instead of leaving a blank page
                 Spacer(Modifier.height(BannerHeight))
-                // before the first list is in there is nothing to say yet: the module may well be on its way
-                if (!ready) return@Column
-                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        stringResource(R.string.module_missing), color = Color.White, fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold, fontSize = 15.sp, textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    PillButton(text = stringResource(R.string.module_missing_back), filled = true) { navController.navigateUp() }
-                }
                 return@Column
             }
-            ModuleBanner(entry.banner, entry.icon, builtInBannerRes(entry.id))
+            ModuleBanner(entry.banner, entry.icon)
             Column(Modifier.padding(horizontal = 20.dp)) {
                 ModuleHeader(entry)
                 Spacer(Modifier.height(20.dp))
                 Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(1.dp).background(Color.White.copy(alpha = 0.3f)))
                 Spacer(Modifier.height(20.dp))
                 EnableCard(entry) { turningOn ->
-                    val needsWarn = turningOn &&
-                        (entry.origin is com.mochyy.mochymusic.modules.ModuleOrigin.Code || entry.module is ItemListModule) &&
-                        !viewModel.hasAcknowledgedScriptWarning(id)
-                    if (needsWarn) {
-                        overlay.showScriptWarningSheet(
-                            targetName = entry.module.info.name,
-                            isCodeModule = entry.origin is com.mochyy.mochymusic.modules.ModuleOrigin.Code,
-                            onContinue = {
-                                viewModel.acknowledgeScriptWarning(id)
-                                viewModel.setEnabled(id, true)
-                            },
-                        )
-                    } else {
-                        viewModel.setEnabled(id, turningOn)
+                    fun switch() {
+                        val needsWarn = turningOn &&
+                            (entry.origin is com.mochyy.mochymusic.modules.ModuleOrigin.Code || entry.module is ItemListModule) &&
+                            !viewModel.hasAcknowledgedScriptWarning(id)
+                        if (needsWarn) {
+                            overlay.showScriptWarningSheet(
+                                targetName = entry.module.info.name,
+                                isCodeModule = entry.origin is com.mochyy.mochymusic.modules.ModuleOrigin.Code,
+                                onContinue = {
+                                    viewModel.acknowledgeScriptWarning(id)
+                                    viewModel.setEnabled(id, true)
+                                },
+                            )
+                        } else {
+                            viewModel.setEnabled(id, turningOn)
+                        }
                     }
+                    // a service that syncs the library asks about other platforms' imports before it's switched on
+                    if (turningOn) guardImports(id, entry.module.info.name, ::switch) else switch()
                 }
                 Spacer(Modifier.height(10.dp))
+                UsedInCard(id) { slot -> navController.navigate(com.mochyy.mochymusic.ui.screens.settings.appmanager.appManagerRoute(slot)) }
                 InfoCard(entry, onRaise = { viewModel.raise(id) })
                 UpdateCard(
                     entry = entry,
-                    updating = updating == id,
-                    checking = checkingUpdate == id,
+                    updating = viewModel.updating.collectAsState().value == id,
+                    checking = viewModel.checkingUpdate.collectAsState().value == id,
                     onUpdate = { scope.launch { context.updateModule(viewModel, entry) } },
                     onCheck = { viewModel.checkUpdate(id) },
                 )
-                val canQueryModule = id != SoundCloudModule.Id || entry.enabled
-                // an optional account is also the way to turn the module on from a fresh install,
-                // so its sign-in stays reachable while the switch is still off
-                if (canQueryModule || entry.accountOptional) AccountActions(
+                AccountActions(
                     entry = entry,
-                    checking = checkingAccount,
+                    checking = viewModel.checking.collectAsState().value,
                     onSignIn = ::signIn,
                     onCheck = { viewModel.verify(id) },
                     onSignOut = { viewModel.signOut(id) },
                 )
+                // any module that brings an account has a manage page: its library, sync and where the graph uses it
+                if (com.mochyy.mochymusic.modules.graph.SlotCandidates.integration(entry.module) != null) {
+                    OpenIntegrationCard(onClick = { navController.navigate(com.mochyy.mochymusic.ui.screens.settings.integrations.integrationManageRoute(id)) })
+                }
                 if (entry.adds(ModuleFeature.AudioSource)) DataSaverCard(entry)
+                if (id == com.mochyy.mochymusic.module.monochrome.MonochromeModule.Id) SupportMonochromeCard()
+                PlaylistPermissions(entry)
                 ModuleOptions(
                     entry = entry,
                     onPick = { choice, option -> viewModel.setPick(id, choice, option) },
@@ -171,7 +173,8 @@ fun ModuleScreen(navController: NavController, id: String, viewModel: ModulesVie
                 if (entry.module is ServerListModule) ModuleServers(id, viewModel)
                 (entry.module as? ItemListModule)?.let { ModuleItems(id, it, viewModel) }
                 ModulePages(entry, viewModel) { page -> navController.navigate(modulePageRoute(id, page)) }
-                if (canQueryModule && (entry.adds(ModuleFeature.AudioSource) || entry.adds(ModuleFeature.Lyrics) || entry.adds(ModuleFeature.Metadata))) {
+                if (entry.adds(ModuleFeature.AudioSource) || entry.adds(ModuleFeature.Lyrics) || entry.adds(ModuleFeature.Metadata)) {
+                    PageSectionTitle(stringResource(R.string.module_more))
                     ModuleTest(entry, viewModel)
                 }
                 if (entry.removable) {
@@ -181,19 +184,7 @@ fun ModuleScreen(navController: NavController, id: String, viewModel: ModulesVie
                         navController.navigateUp()
                     }
                 }
-                if (id == SoundCloudModule.Id && entry.enabled) {
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "Mở SoundCloud",
-                        fontFamily = InterFontFamily, fontSize = 14.sp,
-                        color = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { navController.navigate("soundcloud") }
-                            .padding(horizontal = 6.dp, vertical = 10.dp),
-                    )
-                }
-                if (id == AppleMusicModule.Id) {
+                if (id == ServiceIds.APPLE_MUSIC) {
                     Spacer(Modifier.height(14.dp))
                     Text(
                         stringResource(R.string.module_apple_limits), fontFamily = InterFontFamily, fontSize = 12.sp,
@@ -207,14 +198,9 @@ fun ModuleScreen(navController: NavController, id: String, viewModel: ModulesVie
     }
 }
 
-private fun builtInBannerRes(id: String): Int? = when (id) {
-    SoundCloudModule.Id -> R.drawable.provider_soundcloud_banner
-    else -> null
-}
-
 /** the module's banner, or its icon blown up and blurred when it has none, fading into the page */
 @Composable
-internal fun ModuleBanner(banner: String?, icon: String?, builtInBanner: Int? = null) {
+internal fun ModuleBanner(banner: String?, icon: String?) {
     val fade = Brush.verticalGradient(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent)
     Box(
         Modifier
@@ -230,11 +216,6 @@ internal fun ModuleBanner(banner: String?, icon: String?, builtInBanner: Int? = 
         when {
             banner != null -> AsyncImage(
                 model = artModel(banner), contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // the modules that ship with their own artwork get the same wide banner as the mock
-            builtInBanner != null -> androidx.compose.foundation.Image(
-                painterResource(builtInBanner), contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
             // blur natively on android 12+, or via coil's cached box blur on older android so banners never stay sharp
@@ -267,10 +248,13 @@ private fun ModuleHeader(entry: ModuleEntry) {
             Spacer(Modifier.width(12.dp))
             StatusDot(statusColor(entry), size = 18.dp)
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
+        FlairRow(remember(entry) { ModuleFlairs.of(entry) })
+        Spacer(Modifier.height(8.dp))
+        // one line about it; what it adds says the rest
         Text(
             builtInModuleDescription(entry), fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-            lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f),
+            lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(8.dp))
         FeatureChips(entry.module.adds)
@@ -302,13 +286,87 @@ internal fun BackButton(onClick: () -> Unit) {
     }
 }
 
+// monochrome is free but its servers aren't, so its page always has a way to help
+@Composable
+private fun SupportMonochromeCard() {
+    Spacer(Modifier.height(10.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.1f), com.mochyy.mochymusic.ui.theme.RoundedCornerShape(22.dp))
+            .clickable { com.mochyy.mochymusic.modules.MonochromeSupport.asked.value = true }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Icon(
+            painterResource(R.drawable.monochrome_mark),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(R.string.monochrome_support_open),
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun OpenIntegrationCard(onClick: () -> Unit) {
+    Spacer(Modifier.height(10.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.1f), com.mochyy.mochymusic.ui.theme.RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Icon(
+            painterResource(R.drawable.integration),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.svc_integration_open_integration),
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                color = Color.White,
+            )
+            Text(
+                stringResource(R.string.svc_integration_open_integration_desc),
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = Color.White.copy(alpha = 0.65f),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
 @Composable
 private fun RemoveButton(onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0x33FF453A), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            .background(Color(0x33FF453A), com.mochyy.mochymusic.ui.theme.RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 15.dp),
     ) {
@@ -325,4 +383,30 @@ internal suspend fun android.content.Context.updateModule(viewModel: ModulesView
     val problem = linkProblem(this, result)
     val message = if (problem == null) getString(R.string.module_updated, name) else getString(R.string.module_update_failed, name, problem)
     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+}
+
+// the slots of the app graph this module sits in, each a chip that opens app manager on that node
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun UsedInCard(id: String, onOpen: (com.mochyy.mochymusic.modules.graph.Slot) -> Unit) {
+    val appManager: com.mochyy.mochymusic.viewmodels.AppManagerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val slots by appManager.slots.collectAsState()
+    val used = slots.values.filter { view -> view.rows.any { it.id == id || it.moduleId == id } }.map { it.slot }
+    if (used.isEmpty()) return
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(bottom = 10.dp),
+    ) {
+        used.forEach { slot ->
+            Row(
+                Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).clickable { onOpen(slot) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(com.mochyy.mochymusic.ui.screens.settings.appmanager.GraphColors.of(slot)))
+                Spacer(Modifier.width(7.dp))
+                Text(stringResource(slot.title), fontFamily = InterFontFamily, fontSize = 13.sp, color = Color.White)
+            }
+        }
+    }
 }

@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,24 +34,31 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.models.ArtistGroup
-import com.music.innertube.models.YTItem
+import com.mochyy.mochymusic.module.catalog.CatalogItem
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.utils.resize
+
+private val ArtistCardOuterShape = RoundedCornerShape(20.dp)
+private val ArtistCardTileShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun ArtistListCard(
     group: ArtistGroup,
     onClick: () -> Unit,
-    onItemClick: (YTItem) -> Unit,
+    onItemClick: (CatalogItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tintCovers = remember(group) {
         listOfNotNull(group.artistThumbnailUrl) + group.items.take(2).mapNotNull { it.thumbnail }
     }
+    val placeholderColor = MaterialTheme.colorScheme.surfaceVariant
 
     Box(
         modifier = modifier
             .width(276.dp)
             .height(344.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(ArtistCardOuterShape)
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -72,17 +77,17 @@ fun ArtistListCard(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(placeholderColor),
                 ) {
                     if (group.artistThumbnailUrl != null) {
                         AsyncImage(
-                            model = group.artistThumbnailUrl,
+                            model = group.artistThumbnailUrl.resize(256, 256),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(52.dp).clip(CircleShape),
+                            modifier = Modifier.lookCover().fillMaxSize(),
                         )
                     } else {
-                        AlbumGradient(thumbnailUrl = null, modifier = Modifier.size(52.dp).clip(CircleShape))
+                        AlbumGradient(thumbnailUrl = null, modifier = Modifier.fillMaxSize())
                     }
                 }
                 Spacer(modifier = Modifier.width(16.dp))
@@ -116,16 +121,19 @@ fun ArtistListCard(
                     Box(
                         modifier = Modifier
                             .requiredSize(96.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(ArtistCardTileShape)
+                            .background(placeholderColor)
                     ) {
-                        AlbumGradient(thumbnailUrl = item.thumbnail, modifier = Modifier.fillMaxSize())
-                        item.thumbnail?.let { url ->
+                        val url = item.thumbnail
+                        if (url != null) {
                             AsyncImage(
-                                model = url,
+                                model = url.resize(300, 300),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                                modifier = Modifier.lookCover().fillMaxSize(),
                             )
+                        } else {
+                            AlbumGradient(thumbnailUrl = null, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }
@@ -145,15 +153,18 @@ fun ArtistListCard(
                         modifier = Modifier
                             .requiredSize(160.dp)
                             .clip(CircleShape)
+                            .background(placeholderColor)
                     ) {
-                        AlbumGradient(thumbnailUrl = item.thumbnail, modifier = Modifier.fillMaxSize())
-                        item.thumbnail?.let { url ->
+                        val url = item.thumbnail
+                        if (url != null) {
                             AsyncImage(
-                                model = url,
+                                model = url.resize(480, 480),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                modifier = Modifier.lookCover().fillMaxSize(),
                             )
+                        } else {
+                            AlbumGradient(thumbnailUrl = null, modifier = Modifier.fillMaxSize())
                         }
                     }
                 }

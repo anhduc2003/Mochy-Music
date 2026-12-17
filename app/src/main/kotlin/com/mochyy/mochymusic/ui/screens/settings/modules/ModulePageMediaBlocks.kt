@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,8 +63,9 @@ import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.canvas.AppleMusicArtistBackgroundProvider
-import com.mochyy.mochymusic.canvas.appleArtworkUrl
+import com.mochyy.mochymusic.ui.component.homeSharedElement
+import com.mochyy.mochymusic.backend.CanvasBackend
+import com.mochyy.mochymusic.ui.player.appleArtworkUrl
 import com.mochyy.mochymusic.constants.AlbumSortType
 import com.mochyy.mochymusic.constants.ArtistSortType
 import com.mochyy.mochymusic.constants.DisableBlurKey
@@ -112,17 +111,19 @@ import com.mochyy.mochymusic.ui.screens.artist.ArtistName
 import com.mochyy.mochymusic.ui.screens.artist.artistStats
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.screens.search.searchRoute
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.ArtistHeader
 import com.mochyy.mochymusic.utils.makeTimeString
 import com.mochyy.mochymusic.utils.rememberPreference
-import com.music.innertube.YouTube
-import com.music.innertube.models.AlbumItem
-import com.music.innertube.models.ArtistItem
-import com.music.innertube.models.PlaylistItem
-import com.music.innertube.models.SongItem
-import com.music.innertube.models.WatchEndpoint
+import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.module.catalog.AlbumItem
+import com.mochyy.mochymusic.module.catalog.ArtistItem
+import com.mochyy.mochymusic.module.catalog.PlaylistItem
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,11 +151,11 @@ internal fun PageArtistBannerBlock(block: PageBlock.ArtistBanner, page: PageCont
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
-            val yt = YouTube.artist(explicitId).getOrNull() ?: return@withContext null
+            val yt = CatalogBackend.artist(explicitId).getOrNull() ?: return@withContext null
             val name = yt.artist.title
             val editorial = runCatching {
-                AppleMusicArtistBackgroundProvider.cached(name)
-                    ?: AppleMusicArtistBackgroundProvider.getArtistEditorial(name)
+                CanvasBackend.cachedEditorial(name)
+                    ?: CanvasBackend.artistEditorial(name)
             }.getOrNull()
             val header = ArtistHeader(
                 id = explicitId,
@@ -356,11 +357,19 @@ internal fun PageSongsBlock(block: PageBlock.Songs, page: PageContext, glass: Gl
     }.take(block.limit)
 
     var filter by remember { mutableStateOf("") }
-    val filtered = remember(sourceSongs, filter) {
-        val q = filter.trim()
-        if (q.isEmpty()) sourceSongs else sourceSongs.filter { s ->
+    val activeQuery = if (block.source == SongSource.Subject && page.subjectQuery.isNotBlank()) page.subjectQuery else filter
+    val filtered = remember(sourceSongs, activeQuery, page.subjectSort, block.source) {
+        val q = activeQuery.trim()
+        val matching = if (q.isEmpty()) sourceSongs else sourceSongs.filter { s ->
             s.title.contains(q, ignoreCase = true) || s.artists.any { it.name.contains(q, ignoreCase = true) }
         }
+        if (block.source == SongSource.Subject) {
+            when (page.subjectSort) {
+                SubjectSort.Default -> matching
+                SubjectSort.Title -> matching.sortedBy { it.title.lowercase() }
+                SubjectSort.Artist -> matching.sortedBy { it.artists.firstOrNull()?.name?.lowercase().orEmpty() }
+            }
+        } else matching
     }
 
     var shown by rememberSaveable(block.source) { mutableIntStateOf(FirstSongRows) }
@@ -377,7 +386,7 @@ internal fun PageSongsBlock(block: PageBlock.Songs, page: PageContext, glass: Gl
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                 ) {
-                    Icon(painterResource(R.drawable.search_filled), null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                    Icon(painterResource(R.drawable.search_outline), null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
                         if (filter.isEmpty()) {
@@ -499,6 +508,64 @@ private fun SongListRow(
     onMenu: (() -> Unit)?,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    if (block.cleanDividers) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .combinedClickable(onClick = onClick, onLongClick = onMenu)
+                    .padding(horizontal = 4.dp, vertical = if (compact) 7.dp else 10.dp),
+            ) {
+                if (block.numbers) {
+                    Text(
+                        (index + 1).toString(), fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp,
+                        color = if (active) accent else Color.White.copy(alpha = 0.48f), modifier = Modifier.width(28.dp),
+                    )
+                }
+                if (block.covers) {
+                    AsyncImage(
+                        model = song.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(if (compact) 40.dp else 48.dp).clip(RoundedCornerShape(block.corner)).background(Color.White.copy(alpha = 0.08f)),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        song.title, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = if (compact) 14.sp else 16.sp,
+                        color = if (active) accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val artistsText = song.artists.joinToString(", ") { it.name }
+                    if (artistsText.isNotBlank() && (!block.numbers || block.covers)) {
+                        Text(
+                            artistsText, fontFamily = InterFontFamily, fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.56f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (song.duration > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(makeTimeString(song.duration * 1000L), fontFamily = InterFontFamily, fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f))
+                }
+                if (onMenu != null) {
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onMenu),
+                    ) {
+                        Icon(painterResource(R.drawable.more_vert), null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            androidx.compose.material3.HorizontalDivider(
+                color = Color.White.copy(alpha = 0.09f),
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(start = if (block.covers) 64.dp else if (block.numbers) 32.dp else 4.dp),
+            )
+        }
+        return
+    }
     SettingsBlockSurface(
         corner = if (compact) 14.dp else 16.dp,
         glass = glass,
@@ -604,8 +671,8 @@ internal fun openSongMenuSheet(
                 val ytItem = SongItem(
                     id = song.id,
                     title = song.title,
-                    artists = song.artists.map { com.music.innertube.models.Artist(name = it.name, id = it.id) },
-                    album = song.album?.let { com.music.innertube.models.Album(name = it.title, id = it.id) },
+                    artists = song.artists.map { com.mochyy.mochymusic.module.catalog.CatalogArtistRef(name = it.name, id = it.id) },
+                    album = song.album?.let { com.mochyy.mochymusic.module.catalog.CatalogAlbumRef(name = it.title, id = it.id) },
                     duration = song.duration.takeIf { it > 0 },
                     thumbnail = song.thumbnailUrl.orEmpty(),
                     explicit = song.explicit,
@@ -812,6 +879,8 @@ internal fun PageAlbumsBlock(block: PageBlock.Albums, page: PageContext) {
     }
 
     if (items.isEmpty()) {
+        // "empty": "" means the module would rather show nothing than a note
+        if (block.empty?.isEmpty() == true) return
         Text(
             block.empty?.takeIf { it.isNotBlank() } ?: stringResource(R.string.module_page_empty_albums),
             fontFamily = InterFontFamily, fontSize = 13.sp, color = LabColors.Secondary,
@@ -837,6 +906,8 @@ internal fun PageAlbumsBlock(block: PageBlock.Albums, page: PageContext) {
                                 title = item.title, subtitle = item.subtitle, cover = item.cover,
                                 fallbackIcon = R.drawable.album, corner = block.corner, circle = false,
                                 modifier = Modifier.weight(1f),
+                                card = block.cards,
+                                transitionKey = "album-${item.id}",
                                 onClick = { page.navController.navigate("album/${Uri.encode(item.id)}") },
                                 onLongClick = if (block.showMenu && item.entity != null) { { openMenu(item.entity) } } else null,
                             )
@@ -1160,7 +1231,7 @@ internal fun PageSearchBarBlock(block: PageBlock.SearchBar, page: PageContext, g
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Icon(painterResource(R.drawable.search_filled), null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.search_outline), null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) {
@@ -1198,6 +1269,7 @@ internal fun PageSpeedDialBlock(block: PageBlock.SpeedDial, page: PageContext) {
     val items by remember(database) { database.speedDialDao.getAll() }.collectAsState(initial = emptyList())
     val visible = remember(items, block.limit) { items.take(block.limit) }
     if (visible.isEmpty()) {
+        if (block.empty?.isEmpty() == true) return
         Text(
             block.empty?.takeIf { it.isNotBlank() } ?: stringResource(R.string.module_page_empty_speed_dial),
             fontFamily = InterFontFamily, fontSize = 13.sp, color = LabColors.Secondary,
@@ -1352,8 +1424,9 @@ internal fun PageBlurBlock(block: PageBlock.Blur, page: PageContext, glass: Glas
     val accent = MaterialTheme.colorScheme.primary
     val colors = block.colors.map { it.onChrome(accent, page.entry.values) }
     val disableBlur by rememberPreference(DisableBlurKey, false)
+    val allowBlur = !disableBlur && !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
     Box(Modifier.fillMaxWidth().height(block.height).clip(shape)) {
-        if (glass != null && !disableBlur) {
+        if (glass != null && allowBlur) {
             val radiusPx = with(LocalDensity.current) { block.radius.dp.toPx() }
             val tint = colors.singleOrNull() ?: Color.Transparent
             when (block.direction) {
@@ -1400,21 +1473,33 @@ private fun MediaCardTile(
     modifier: Modifier,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    // without a card the cover sits flat on the page with its words under it
+    card: Boolean = true,
+    // the page this cover opens grows out of it when the key matches the page's own
+    transitionKey: String? = null,
 ) {
     Column(
         horizontalAlignment = if (circle) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (card) 6.dp else 4.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(corner))
-            .background(LabColors.Card)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(10.dp),
+            .then(
+                if (card) {
+                    Modifier
+                        .clip(RoundedCornerShape(corner))
+                        .background(LabColors.Card)
+                        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                        .padding(10.dp)
+                } else {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                },
+            ),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .homeSharedElement(transitionKey, corner, cover)
                 .clip(if (circle) CircleShape else RoundedCornerShape(corner))
                 .background(LabColors.Row),
         ) {
@@ -1424,9 +1509,13 @@ private fun MediaCardTile(
                 Icon(painterResource(fallbackIcon), null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
             }
         }
-        Text(title, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!card) Spacer(Modifier.height(2.dp))
+        Text(
+            title, fontFamily = InterFontFamily, fontWeight = if (card) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = if (card) 13.sp else 15.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, fontFamily = InterFontFamily, fontSize = 11.sp, color = LabColors.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontFamily = InterFontFamily, fontSize = if (card) 11.sp else 14.sp, color = LabColors.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

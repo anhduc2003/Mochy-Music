@@ -3,8 +3,8 @@
 package com.mochyy.mochymusic.models
 
 import androidx.compose.runtime.Immutable
-import com.music.innertube.models.SongItem
-import com.music.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.WatchEndpoint.Companion.MUSIC_VIDEO_TYPE_ATV
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.db.entities.SongEntity
 import com.mochyy.mochymusic.ui.utils.resize
@@ -79,12 +79,17 @@ fun Song.toMediaMetadata() =
         album?.let {
             MediaMetadata.Album(
                 id = it.id,
-                title = it.title,
+                title = song.albumName?.takeIf { name -> name.isNotBlank() } ?: it.title,
             )
         } ?: song.albumId?.let { albumId ->
             MediaMetadata.Album(
                 id = albumId,
                 title = song.albumName.orEmpty(),
+            )
+        } ?: song.albumName?.takeIf { it.isNotBlank() }?.let { albumName ->
+            MediaMetadata.Album(
+                id = "",
+                title = albumName,
             )
         },
         explicit = song.explicit,

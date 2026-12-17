@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.importer.account
 
+import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
 import com.mochyy.mochymusic.importer.ImportedTrack
 import com.mochyy.mochymusic.importer.array
 import com.mochyy.mochymusic.importer.dateMs
@@ -9,24 +10,29 @@ import com.mochyy.mochymusic.importer.long
 import com.mochyy.mochymusic.importer.obj
 import com.mochyy.mochymusic.importer.path
 import com.mochyy.mochymusic.importer.string
+import com.mochyy.mochymusic.module.AppleMusicFavorites
+import com.mochyy.mochymusic.module.ServiceIds
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import java.util.Base64
 
 private const val HOST = "https://amp-api.music.apple.com"
 private const val SERVICE = "Apple Music"
 private const val LIBRARY_SONGS_ID = "apple:library-songs"
 
-/** Names iOS gives the auto playlist of loved songs; those import as Liked songs. */
-private val FAVORITES_NAMES = setOf("favorite songs", "favourite songs")
-
-/**
- * Needs two tokens from the web player: the developer token (sent as the bearer) and the
- * music-user token that only exists once the user signs in.
- */
+// needs two tokens from the web player, the developer token sent as the bearer and the music user token that only exists once the user signs in
 object AppleMusicConnector : AccountConnector {
+    /** reuses an already signed-in Apple Music module session so imports don't prompt WebView again */
+    suspend fun fromExistingModule(): AccountLibrary? =
+        ServiceIntegrationAccountLibrary.fromModule(ServiceIntegrationBackend.module(ServiceIds.APPLE_MUSIC))
+
+    @Volatile private var cachedWebDevToken: String? = null
+
     override suspend fun connect(credentials: CapturedCredentials): AccountLibrary? {
         val userToken = credentials.appleUserToken ?: return null
         val developerTokens = credentials.untriedBearers("apple.com").ifEmpty {
-            listOfNotNull(credentials.newestBearer("apple.com"))
+            listOfNotNull(credentials.newestBearer("apple.com") ?: fetchWebDeveloperToken())
         }
         for (developerToken in developerTokens) {
             val pairKey = "$developerToken|$userToken"
@@ -34,12 +40,55 @@ object AppleMusicConnector : AccountConnector {
             val headers = appleHeaders(developerToken, userToken)
             val response = AccountHttp.get("$HOST/v1/me/storefront", headers, SERVICE)
             when (response.status) {
-                200 -> return AppleMusicLibrary(headers)
+                200 -> {
+                    val front = AccountHttp.parse(response.body)?.get("data")?.array()?.firstOrNull()?.obj()
+                    val storefrontName = front?.get("attributes")?.obj()?.string("name")
+                        ?: front?.string("id")?.uppercase()
+                    return AppleMusicLibrary(
+                        headers = headers,
+                        accountName = storefrontName?.let { "Apple Music ($it)" },
+                    )
+                }
                 429 -> throw AccountRetryLater(response.retryAfterSeconds?.coerceIn(2, 30) ?: 5)
                 else -> credentials.markTried(pairKey)
             }
         }
         return null
+    }
+
+    // falls back to apple's public web-player developer jwt when the user-token cookie lands before any api bearer header
+    private suspend fun fetchWebDeveloperToken(): String? {
+        cachedWebDevToken?.takeIf { jwtExpiryMs(it) > System.currentTimeMillis() + 60_000L }?.let { return it }
+        val webHeaders = mapOf("User-Agent" to DESKTOP_USER_AGENT, "Accept-Language" to "en-US,en;q=0.9")
+        val page = runCatching { AccountHttp.get("https://music.apple.com/us/new", webHeaders, SERVICE) }.getOrNull()
+            ?.takeIf { it.status in 200..299 } ?: return null
+        val scripts = Regex("""/assets/index(?:-legacy)?[~-][a-zA-Z0-9_-]+\.js""").findAll(page.body).map { it.value }.distinct()
+        for (path in scripts) {
+            val script = runCatching { AccountHttp.get("https://music.apple.com$path", webHeaders, SERVICE) }.getOrNull()
+                ?.takeIf { it.status in 200..299 } ?: continue
+            val token = Regex("""eyJ[a-zA-Z0-9_-]+\.eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+""").findAll(script.body)
+                .map { it.value }
+                .filter { jwtExpiryMs(it) > System.currentTimeMillis() + 60_000L }
+                .sortedByDescending { jwtPayload(it)?.contains("AMPWebPlay") == true }
+                .firstOrNull()
+            if (token != null) {
+                cachedWebDevToken = token
+                return token
+            }
+        }
+        return null
+    }
+
+    private fun jwtPayload(jwt: String): String? {
+        val part = jwt.split('.').getOrNull(1) ?: return null
+        val padded = part + "=".repeat((4 - part.length % 4) % 4)
+        return runCatching { String(Base64.getUrlDecoder().decode(padded), Charsets.UTF_8) }.getOrNull()
+    }
+
+    private fun jwtExpiryMs(jwt: String): Long {
+        val payload = jwtPayload(jwt) ?: return 0L
+        val exp = Regex(""""exp"\s*:\s*(\d+)""").find(payload)?.groupValues?.get(1)?.toLongOrNull() ?: return 0L
+        return exp * 1000L
     }
 
     fun appleHeaders(developerToken: String, userToken: String) = mapOf(
@@ -55,8 +104,10 @@ object AppleMusicConnector : AccountConnector {
 private fun artworkUrl(template: String): String =
     template.replace("{w}", "600").replace("{h}", "600").replace("{c}", "bb").replace("{f}", "jpg")
 
-private class AppleMusicLibrary(private val headers: Map<String, String>) : AccountLibrary {
-    override val accountName: String? = null
+private class AppleMusicLibrary(
+    private val headers: Map<String, String>,
+    override val accountName: String? = null,
+) : AccountLibrary {
 
     override suspend fun playlists(): List<RemotePlaylist> {
         val result = mutableListOf<RemotePlaylist>()
@@ -64,7 +115,10 @@ private class AppleMusicLibrary(private val headers: Map<String, String>) : Acco
             val id = item.string("id") ?: return@forEachPage
             val attributes = item["attributes"].obj()
             val name = attributes?.string("name") ?: "Untitled playlist"
-            val isFavorites = name.lowercase() in FAVORITES_NAMES
+            val isFavorites = attributes != null && AppleMusicFavorites.isFavoriteSongs(
+                name = attributes.string("name"),
+                explicitFlag = (attributes["isFavoriteSongs"] as? JsonPrimitive)?.booleanOrNull,
+            )
             result += RemotePlaylist(
                 id = id,
                 name = name,
@@ -91,18 +145,26 @@ private class AppleMusicLibrary(private val headers: Map<String, String>) : Acco
     }
 
     override suspend fun tracks(playlist: RemotePlaylist): List<ImportedTrack> {
-        val url = if (playlist.id == LIBRARY_SONGS_ID) "$HOST/v1/me/library/songs?limit=100"
-        else "$HOST/v1/me/library/playlists/${playlist.id}/tracks?limit=100"
+        val url = if (playlist.id == LIBRARY_SONGS_ID) "$HOST/v1/me/library/songs?limit=100&include=catalog"
+        else "$HOST/v1/me/library/playlists/${playlist.id}/tracks?limit=100&include=catalog"
         val tracks = mutableListOf<ImportedTrack>()
         forEachPage(url) { item ->
             val attributes = item["attributes"].obj() ?: return@forEachPage
             val title = attributes.string("name") ?: return@forEachPage
+            val catalogObj = item["relationships"].obj()
+                ?.get("catalog").obj()
+                ?.get("data")?.array()?.firstOrNull()?.obj()
+            val catalogAttrs = catalogObj?.get("attributes")?.obj()
+            val catalogId = attributes["playParams"].obj()?.string("catalogId") ?: catalogObj?.string("id")
+            val isrc = attributes.string("isrc") ?: catalogAttrs?.string("isrc")
             tracks += ImportedTrack(
                 title = title,
                 artist = attributes.string("artistName").orEmpty(),
                 album = attributes.string("albumName"),
                 durationMs = attributes.long("durationInMillis"),
                 addedAtMs = dateMs(attributes.string("dateAdded")),
+                sourceId = catalogId?.let { "apple:song:$it" } ?: item.string("id")?.let { "apple:library-song:$it" },
+                isrc = isrc,
             )
         }
         return tracks

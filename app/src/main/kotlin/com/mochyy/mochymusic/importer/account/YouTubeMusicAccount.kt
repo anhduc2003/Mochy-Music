@@ -4,9 +4,9 @@ package com.mochyy.mochymusic.importer.account
 
 import com.mochyy.mochymusic.importer.ImportedTrack
 import com.mochyy.mochymusic.importer.toImportedTrack
-import com.music.innertube.YouTube
-import com.music.innertube.models.PlaylistItem
-import com.music.innertube.utils.completed
+import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.module.catalog.PlaylistItem
+import com.mochyy.mochymusic.backend.completed
 
 private const val LIKED_ID = "LM"
 
@@ -17,7 +17,7 @@ class YouTubeMusicLibrary(
 ) : AccountLibrary {
 
     override suspend fun playlists(): List<RemotePlaylist> {
-        val page = YouTube.library("FEmusic_liked_playlists").completed().getOrElse {
+        val page = CatalogBackend.library("FEmusic_liked_playlists").completed().getOrElse {
             throw AccountImportException("Không thể đọc danh sách phát YouTube Music. Hãy kiểm tra xem bạn đã đăng nhập chưa.")
         }
         val result = mutableListOf(RemotePlaylist(LIKED_ID, "Liked music", null, isLiked = true))
@@ -37,8 +37,8 @@ class YouTubeMusicLibrary(
     }
 
     override suspend fun tracks(playlist: RemotePlaylist): List<ImportedTrack> {
-        val page = YouTube.playlist(playlist.id).completed().getOrElse {
-            throw AccountImportException("Không thể mở \"${playlist.name}\" trên YouTube Music.")
+        val page = CatalogBackend.playlist(playlist.id).completed().getOrElse {
+            throw AccountImportException("Không thể đọc danh sách phát YouTube Music. Hãy kiểm tra xem bạn đã đăng nhập chưa.")
         }
         return page.songs.map { it.toImportedTrack() }
     }

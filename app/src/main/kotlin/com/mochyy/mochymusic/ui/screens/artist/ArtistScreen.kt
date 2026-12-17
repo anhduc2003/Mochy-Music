@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,7 +78,7 @@ import com.mochyy.mochymusic.LocalDetailAccentColor
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.canvas.appleArtworkUrl
+import com.mochyy.mochymusic.ui.player.appleArtworkUrl
 import com.mochyy.mochymusic.constants.HideExplicitKey
 import com.mochyy.mochymusic.constants.ProfilePicUriKey
 import com.mochyy.mochymusic.constants.ShowArtistBackgroundVideoKey
@@ -124,16 +124,17 @@ import com.mochyy.mochymusic.ui.utils.backToMain
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.ArtistVideos
 import com.mochyy.mochymusic.utils.makeTimeString
+import com.mochyy.mochymusic.utils.rememberDataSaverActive
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.ArtistViewModel
-import com.music.innertube.models.AlbumItem
-import com.music.innertube.models.ArtistItem
-import com.music.innertube.models.BrowseEndpoint
-import com.music.innertube.models.PlaylistItem
-import com.music.innertube.models.SongItem
-import com.music.innertube.models.WatchEndpoint
-import com.music.innertube.models.YTItem
-import com.music.innertube.pages.ArtistSection
+import com.mochyy.mochymusic.module.catalog.AlbumItem
+import com.mochyy.mochymusic.module.catalog.ArtistItem
+import com.mochyy.mochymusic.module.catalog.BrowseEndpoint
+import com.mochyy.mochymusic.module.catalog.PlaylistItem
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.WatchEndpoint
+import com.mochyy.mochymusic.module.catalog.CatalogItem
+import com.mochyy.mochymusic.module.catalog.ArtistSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.ui.component.RemoteFocus
@@ -175,8 +176,7 @@ fun ArtistScreen(
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current ?: return
 
-    // kept as State and read inside the rows that show them: read up here, every track change or
-    // play/pause recomposed the whole page
+    // kept as state and read inside the rows that show them, read up here every track change or play and pause recomposed the whole page
     val isPlayingState = playerConnection.isEffectivelyPlaying.collectAsState()
     val mediaMetadataState = playerConnection.mediaMetadata.collectAsState()
     val queueTitleState = playerConnection.queueTitle.collectAsState()
@@ -199,7 +199,8 @@ fun ArtistScreen(
     val showArtistDescription by rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
     val showSubscriberCount by rememberPreference(key = ShowArtistSubscriberCountKey, defaultValue = true)
     val showMonthlyListeners by rememberPreference(key = ShowMonthlyListenersKey, defaultValue = true)
-    val showBackgroundVideo by rememberPreference(key = ShowArtistBackgroundVideoKey, defaultValue = true)
+    // data saver keeps the banner still, the moving one played video on mobile data even with it on
+    val showBackgroundVideo = rememberPreference(key = ShowArtistBackgroundVideoKey, defaultValue = true).value && !rememberDataSaverActive()
     val profilePic by rememberPreference(ProfilePicUriKey, defaultValue = "")
     val signedIn = rememberYouTubeSignedIn()
 
@@ -207,7 +208,8 @@ fun ArtistScreen(
     val photo = page?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
     val appleStill = apple?.previewFrameUrl?.let { appleArtworkUrl(it, 1200, 1200) }
     val shelves = remember(page) { page?.let { ArtistShelves(it.sections) } }
-    val bio = page?.description?.takeIf { it.isNotBlank() } ?: apple?.bio?.takeIf { it.isNotBlank() }
+    val showsBio by viewModel.showsBio.collectAsState()
+    val bio = if (!showsBio) null else page?.description?.takeIf { it.isNotBlank() } ?: apple?.bio?.takeIf { it.isNotBlank() }
     val isLocalArtist = libraryArtist?.artist?.isLocal == true
 
     // the colour comes off the banner: Apple's frame once it's there, the photo until then
@@ -255,8 +257,7 @@ fun ArtistScreen(
     }
     val glassState = remember { GlassState() }
 
-    // the loop is only built once the page has finished opening, and only runs while the banner
-    // is at rest and on screen: it repaints the banner and both blur bands every frame it plays
+    // the loop is only built once the page has finished opening and only runs while the banner is at rest and on screen, since it repaints the banner and both blur bands every frame it plays
     var opened by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(420)
@@ -309,7 +310,7 @@ fun ArtistScreen(
         }
     }
 
-    fun showItemMenu(item: YTItem) {
+    fun showItemMenu(item: CatalogItem) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         menuState.show {
             when (item) {
@@ -326,7 +327,7 @@ fun ArtistScreen(
         }
     }
 
-    fun openItem(item: YTItem) {
+    fun openItem(item: CatalogItem) {
         when (item) {
             is SongItem -> playSong(item)
             is AlbumItem -> navController.navigate("album/${item.id}")
@@ -347,7 +348,7 @@ fun ArtistScreen(
                 .glassRoot(glassState, isActive = { morph.value > 0.01f })
         ) {
             ArtistBanner(
-                photoUrl = photo?.resize(1200, 1200),
+                photoUrl = photo?.resize(800, 800),
                 stillUrl = appleStill,
                 motionUrl = header?.motionUrl?.takeIf { opened && showBackgroundVideo },
                 playMotion = { opened && atRest && !obscured.value },
@@ -357,8 +358,10 @@ fun ArtistScreen(
                 background = background,
             )
 
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val screenWidth = maxWidth
+            val screenWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+                androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
@@ -506,6 +509,20 @@ fun ArtistScreen(
                                         Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                                com.mochyy.mochymusic.ui.screens.social.rememberProfileShare(
+                                    kind = "artist",
+                                    ref = viewModel.artistId.takeIf { it.startsWith("UC") },
+                                    title = name,
+                                    cover = page?.artist?.thumbnail,
+                                )?.let { share ->
+                                    ArtistMenuItem(
+                                        text = stringResource(if (share.isOn) R.string.social_remove_from_profile else R.string.social_show_on_profile),
+                                        icon = if (share.isOn) R.drawable.remove else R.drawable.person,
+                                    ) {
+                                        dismiss()
+                                        share.toggle()
+                                    }
+                                }
                             },
                         )
                     }
@@ -594,8 +611,8 @@ private fun LazyListScope.artistShelves(
     artistName: String,
     revealSeen: com.mochyy.mochymusic.ui.component.RevealSeenState,
     onOpenMore: (BrowseEndpoint?) -> Unit,
-    onOpen: (YTItem) -> Unit,
-    onMenu: (YTItem) -> Unit,
+    onOpen: (CatalogItem) -> Unit,
+    onMenu: (CatalogItem) -> Unit,
     onPlaySong: (SongItem) -> Unit,
     onSimilarTitle: () -> Unit,
     topSongsMenu: @Composable (dismiss: () -> Unit) -> Unit,
@@ -752,14 +769,14 @@ private fun LazyListScope.artistShelves(
 private fun LazyListScope.coverShelf(
     key: String,
     title: String,
-    items: List<YTItem>,
+    items: List<CatalogItem>,
     moreEndpoint: BrowseEndpoint?,
     revealSeen: com.mochyy.mochymusic.ui.component.RevealSeenState,
     mediaAlbumId: () -> String?,
     isPlaying: () -> Boolean,
     onOpenMore: (BrowseEndpoint?) -> Unit,
-    onOpen: (YTItem) -> Unit,
-    onMenu: (YTItem) -> Unit,
+    onOpen: (CatalogItem) -> Unit,
+    onMenu: (CatalogItem) -> Unit,
 ) {
     val distinct = items.distinctBy { it.id }
     if (distinct.isEmpty()) return
@@ -817,7 +834,7 @@ private fun LazyListScope.videoShelf(
     isPlaying: () -> Boolean,
     onOpenMore: (BrowseEndpoint?) -> Unit,
     onPlay: (SongItem) -> Unit,
-    onMenu: (YTItem) -> Unit,
+    onMenu: (CatalogItem) -> Unit,
 ) {
     if (videos.isEmpty()) return
     item(key = "${key}_title", contentType = "shelf_title") {
