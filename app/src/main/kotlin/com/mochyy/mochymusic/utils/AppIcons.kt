@@ -113,9 +113,12 @@ class AppIcon private constructor(
 }
 
 object AppIcons {
+    @Volatile
+    private var cached: AppIcon? = null
 
-    fun current(context: Context): AppIcon =
+    fun current(context: Context): AppIcon = cached ?: (
         prefs(context).getString(Key, null)?.let { name -> AppIcon.entries.firstOrNull { it.name == name } } ?: AppIcon.Default
+    ).also { cached = it }
 
     /** the icon a launch came from, read off the alias that started it; null for anything but a tap on an icon */
     fun launchedFrom(intent: Intent?): AppIcon? {
@@ -145,6 +148,7 @@ object AppIcons {
             putString(Key, icon.name)
             putBoolean(CustomGalleryActiveKey, false)
         }
+        cached = icon
     }
 
     fun customIconFile(context: Context): File = File(context.filesDir, "custom_app_icon.png")

@@ -25,10 +25,15 @@ import com.mochyy.mochymusic.module.ServerListModule
 import com.mochyy.mochymusic.module.ServerProblem
 import com.mochyy.mochymusic.module.StreamDrm
 import com.mochyy.mochymusic.module.TrackQuery
+import com.mochyy.mochymusic.modules.CatalogModule
+import com.mochyy.mochymusic.modules.ModuleCatalog
 import com.mochyy.mochymusic.modules.ModuleRegistry
 import com.mochyy.mochymusic.modules.SourceModules
-import com.music.innertube.YouTube
-import com.music.innertube.models.SongItem
+import com.mochyy.mochymusic.modules.pack.PackModules
+import com.mochyy.mochymusic.modules.pack.PreparedPack
+import com.mochyy.mochymusic.pack.PackModuleEntry
+import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.module.catalog.SongItem
 import org.json.JSONObject
 import com.mochyy.mochymusic.playback.custom.WidevineDrm
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -47,9 +52,14 @@ class ModulesViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val modules: SourceModules,
     private val registry: ModuleRegistry,
+    private val moduleCatalog: ModuleCatalog,
+    private val packModules: PackModules,
 ) : ViewModel() {
 
     val entries = modules.entries
+
+    /** installed .mochypck binary packs */
+    val installedPacks = registry.installedPacks
 
     /** false until the first list is in, so the page shows a stand-in instead of "nothing here" while it loads */
     val ready = registry.ready
@@ -89,7 +99,7 @@ class ModulesViewModel @Inject constructor(
     val items: StateFlow<List<ModuleItem>> = _items.asStateFlow()
 
     private var testJob: Job? = null
-    private var signedIn = false
+    private val signedIn = java.util.concurrent.atomic.AtomicBoolean(false)
     // a sign-in the service refused (often a stale cookie from an earlier session); the page keeps
     // running, so the same value must not be tried again on the next tick
     private val refusedSignIns = mutableSetOf<String>()
@@ -129,6 +139,19 @@ class ModulesViewModel @Inject constructor(
     }
 
     fun setEnabled(id: String, on: Boolean) = modules.setEnabled(id, on)
+
+    fun hasLocalNetwork(id: String): Boolean = registry.hasLocalNetwork(id)
+
+    fun isOfficialOrBuiltIn(id: String): Boolean = registry.isOfficialOrBuiltIn(id)
+
+    fun isOnThisPhone(id: String): Boolean = registry.isOnThisPhone(id)
+
+    fun setLocalNetwork(id: String, on: Boolean) = registry.setLocalNetwork(id, on)
+
+    /** a server link on the home network or tailscale, for a module that isn't allowed there yet */
+    suspend fun needsLocalNetwork(id: String, link: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { registry.needsLocalNetwork(id, link) }.getOrDefault(false)
+    }
 
     fun hasAcknowledgedScriptWarning(id: String): Boolean = registry.hasAcknowledgedScriptWarning(id)
 
@@ -175,7 +198,7 @@ class ModulesViewModel @Inject constructor(
             _searching.value = true
             kotlinx.coroutines.delay(350)
             val items = withContext(Dispatchers.IO) {
-                YouTube.search(query, YouTube.SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty().filterIsInstance<SongItem>().take(8)
+                CatalogBackend.search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG).getOrNull()?.items.orEmpty().filterIsInstance<SongItem>().take(8)
             }
             _found.value = items
             _searching.value = false
@@ -191,6 +214,7 @@ class ModulesViewModel @Inject constructor(
         } else {
             modules.refresh()
         }
+        com.mochyy.mochymusic.backend.ServiceIntegrationBackend.notifyAccountChanged()
         _steps.value = emptyList()
     }
 
@@ -200,6 +224,7 @@ class ModulesViewModel @Inject constructor(
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { registry.module(id)?.verifyAccount() } }
             modules.refresh()
+            com.mochyy.mochymusic.backend.ServiceIntegrationBackend.notifyAccountChanged()
             _checking.value = false
         }
     }
@@ -315,7 +340,7 @@ class ModulesViewModel @Inject constructor(
     fun onSignInHeader(id: String, name: String, value: String, url: String, onDone: (AccountState) -> Unit) {
         val module = registry.module(id) ?: return
         val key = signInKey(id, name, value)
-        if (signedIn || key in refusedSignIns || !module.onSignInHeader(name, value, url)) return
+        if (signedIn.get() || key in refusedSignIns || !module.onSignInHeader(name, value, url)) return
         // the same session may also live in cookies (SoundCloud's refresh token does): hand those
         // over before verifying, so a fast header doesn't close the sheet before they are read
         module.signIn?.let { deliverSignInCookies(id, module, it.sessionOrigins) }
@@ -329,7 +354,7 @@ class ModulesViewModel @Inject constructor(
     fun onSignInCookies(id: String, origins: Set<String>, onDone: (AccountState) -> Unit) {
         val module = registry.module(id) ?: return
         val delivered = deliverSignInCookies(id, module, origins)
-        if (!signedIn && delivered.ready) finishSignIn(id, delivered.accessKey ?: "cookie-session", onDone)
+        if (!signedIn.get() && delivered.ready) finishSignIn(id, delivered.accessKey ?: "cookie-session", onDone)
     }
 
     private class CookieDelivery(val accessKey: String?, val ready: Boolean)
@@ -359,10 +384,10 @@ class ModulesViewModel @Inject constructor(
 
     private fun finishSignIn(id: String, key: String, onDone: (AccountState) -> Unit) {
         val module = registry.module(id) ?: return
-        if (signedIn) return
-        signedIn = true
+        if (!signedIn.compareAndSet(false, true)) return
         viewModelScope.launch {
             val state = withContext(Dispatchers.IO) { runCatching { module.verifyAccount() }.getOrNull() } ?: module.accountState()
+            com.mochyy.mochymusic.backend.ServiceIntegrationBackend.notifyAccountChanged()
             when (state) {
                 is AccountState.SignedIn -> {
                     // signing in is asking for it: the module plays from now on
@@ -374,19 +399,19 @@ class ModulesViewModel @Inject constructor(
                     // open and wait for the session the next sign-in step produces
                     module.signOut()
                     refusedSignIns += key
-                    signedIn = false
+                    signedIn.set(false)
                 }
                 // the server didn't answer, which says nothing about the key just handed over: keep
                 // it rather than making the person sign in a second time for a check that never ran.
                 // The page saved those tokens before the check ran, so the module may already count
                 // as signed in and the page has to ask it again rather than keep showing signed out
                 is AccountState.Unreachable -> {
-                    signedIn = false
+                    signedIn.set(false)
                     modules.refresh()
                     onDone(state)
                 }
                 AccountState.SignedOut -> {
-                    signedIn = false
+                    signedIn.set(false)
                     onDone(state)
                 }
             }
@@ -396,8 +421,44 @@ class ModulesViewModel @Inject constructor(
     private fun signInKey(id: String, name: String, value: String) = "$id|${name.lowercase()}|$value"
 
     fun resetSignIn() {
-        signedIn = false
+        signedIn.set(false)
         refusedSignIns.clear()
+    }
+
+    /** submits Navidrome / OpenSubsonic server credentials through the module bridge and verifies /rest/ping.view */
+    suspend fun connectNavidrome(
+        serverUrl: String,
+        username: String,
+        password: String,
+        legacyAuth: Boolean,
+    ): AccountState {
+        val id = com.mochyy.mochymusic.module.ServiceIds.NAVIDROME
+        val module = registry.module(id) ?: return AccountState.Expired("Navidrome pack is not installed.")
+        val payload = JSONObject().apply {
+            put("url", serverUrl.trim())
+            put("username", username.trim())
+            put("password", password)
+            put("authMode", if (legacyAuth) "legacy" else "token")
+        }.toString()
+        val state = withContext(Dispatchers.IO) {
+            runCatching {
+                module.onSignInHeader(
+                    com.mochyy.mochymusic.module.ServiceHeaders.NAVIDROME_CREDENTIALS,
+                    payload,
+                    serverUrl.trim(),
+                )
+                module.verifyAccount()
+            }.getOrElse { e ->
+                AccountState.Expired(e.message ?: "Failed to reach Navidrome server.")
+            }
+        }
+        if (state is AccountState.SignedIn) {
+            modules.setEnabled(id, true)
+        } else {
+            modules.refresh()
+        }
+        com.mochyy.mochymusic.backend.ServiceIntegrationBackend.notifyAccountChanged()
+        return state
     }
 
     /** what the import's musickit probe read off music.apple.com: the same two tokens the web player sends as headers */
@@ -427,14 +488,44 @@ class ModulesViewModel @Inject constructor(
 
     suspend fun checkZip(uri: android.net.Uri): ModuleRegistry.LinkCheck = registry.checkZip(uri)
 
-    /** adds a checked module, switched off so nothing changes until the user turns it on; gives back its id, null when a zip's code wouldn't start */
-    suspend fun install(ready: ModuleRegistry.LinkCheck.Ready): String? {
+    /** adds a checked module, switched off so nothing changes until the user turns it on; gives back its id, null when a zip's code wouldn't start; [riskAccepted] is the typed yes unverified code needs */
+    suspend fun install(ready: ModuleRegistry.LinkCheck.Ready, riskAccepted: Boolean = false): String? {
         // a zip's pictures and fonts are unpacked on the way in, and its code is copied and started
-        val id = withContext(Dispatchers.IO) { registry.install(ready) }
+        val id = withContext(Dispatchers.IO) { registry.install(ready, riskAccepted = riskAccepted) }
         modules.refresh()
         // the page this opens lands on the module, so wait for the list to carry it instead of racing the rebuild
         if (id != null) registry.awaitEntry(id)
         return id
+    }
+
+    /** installs a verified and user-approved .mochypck pack, then the modules picked from the ones it brings; null when the pack itself failed */
+    suspend fun installPack(prepared: PreparedPack, chosen: List<PackModuleEntry>): PackAdded? {
+        val ids = withContext(Dispatchers.IO) { registry.installPack(prepared) } ?: return null
+        val skipped = packModules.add(prepared.index.packId, chosen)
+        modules.refresh()
+        return PackAdded(ids, skipped)
+    }
+
+    /** store modules a pack lists can only be fetched while signed in to the store */
+    val storeReady: Boolean get() = packModules.storeReady
+
+    /** a bundled module that would replace one someone added themselves, so the sheet won't offer it */
+    fun isTaken(packId: String, moduleId: String?): Boolean = packModules.isTaken(packId, moduleId)
+
+    /** how many modules a pack added that are still here */
+    fun packModuleCount(packId: String): Int = packModules.addedBy(packId).size
+
+    /** puts a preinstalled pack away or brings it back, every provider in it together */
+    fun setPackEnabled(packId: String, on: Boolean) {
+        registry.setPackEnabled(packId, on)
+        modules.refresh()
+    }
+
+    /** removes an installed .mochypck pack and every provider bundled inside it, and the modules it added when asked */
+    fun removePack(packId: String, withModules: Boolean = false) {
+        if (withModules) packModules.removeAdded(packId) else packModules.forget(packId)
+        registry.removePack(packId)
+        modules.refresh()
     }
 
     /** a module's skin (its player, font and pages), when it brings one */
@@ -446,6 +537,7 @@ class ModulesViewModel @Inject constructor(
         modules.refresh()
     }
 
+    suspend fun catalog(): Result<List<CatalogModule>> = moduleCatalog.load()
 
     /** everything the module adds, tried with [track]: its song (with the license and a real decode), its lyrics, its song info */
     fun runTest(id: String, track: TrackQuery) {
@@ -483,11 +575,10 @@ class ModulesViewModel @Inject constructor(
                     )
                 )
             }
-            // a license alone isn't proof: Apple's enhanced streams licensed fine and then
-            // decrypted nothing, so the test ends by really decoding the start of the song
+            // a license alone isn't proof since apple's enhanced streams licensed fine and then decrypted nothing, so the test ends by really decoding the start of the song
             if (stream != null && licensed) {
                 report(DiagnosticStep("Play", null, "Decoding the start of the song, muted…"))
-                val outcome = runCatching { checkPlayback(stream) }
+                val outcome = runCatching { checkPlayback(id, stream) }
                 report(
                     outcome.fold(
                         onSuccess = { DiagnosticStep("Play", true, it) },
@@ -547,20 +638,18 @@ class ModulesViewModel @Inject constructor(
         _steps.value = list
     }
 
-    /**
-     * Plays the stream in a throwaway, muted player until two seconds have been decoded: the
-     * whole path playback takes (playlist, segments, DRM sessions, the decoder), nothing faked.
-     */
+    // plays the stream in a throwaway muted player until two seconds have been decoded, the whole path playback takes with the playlist, segments, drm sessions and the decoder and nothing faked
     @androidx.annotation.OptIn(UnstableApi::class)
-    private suspend fun checkPlayback(stream: com.mochyy.mochymusic.module.SourceStream): String {
-        val safe = com.mochyy.mochymusic.modules.security.ModuleUrlGuard.sanitizeStream(stream)
+    private suspend fun checkPlayback(id: String, stream: com.mochyy.mochymusic.module.SourceStream): String {
+        val safe = com.mochyy.mochymusic.modules.security.ModuleUrlGuard.sanitizeStream(stream, registry.reachOf(id))
             ?: throw java.io.IOException("Blocked unsafe stream URL")
         val drm = safe.drm as? StreamDrm.Widevine
-        // http-only datasource so a module can't trick exoplayer into opening file:// or content://
+        // http plus inline data: playlists (apple music hands its stream over as one), so a module still can't make exoplayer open file:// or content://; plain http on the home network goes over the lan client like playback's
         val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(false)
             .setDefaultRequestProperties(safe.headers)
-        val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory)
+        val lanOrHttp = com.mochyy.mochymusic.playback.ModuleLanRouter.Factory(httpFactory)
+        val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(com.mochyy.mochymusic.playback.HttpOrInlineDataSource.Factory(lanOrHttp))
         if (drm != null) factory.setDrmSessionManagerProvider { WidevineDrm.sessionManager(drm.license) }
         val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).setMediaSourceFactory(factory).build()
         var error: androidx.media3.common.PlaybackException? = null
@@ -598,10 +687,7 @@ class ModulesViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Opens a Widevine session on the device's own CDM and has every key of the stream licensed,
-     * the same exchange playback makes, without playing anything.
-     */
+    // opens a widevine session on the device's own cdm and has every key of the stream licensed, the same exchange playback makes, without playing anything
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun checkWidevine(drm: StreamDrm.Widevine): String {
         val mediaDrm = MediaDrm(C.WIDEVINE_UUID)
@@ -635,3 +721,6 @@ class ModulesViewModel @Inject constructor(
         const val MaxItemsZipBytes = 25 * 1024 * 1024
     }
 }
+
+/** what adding a pack did: its providers, and the modules it brought that didn't go in */
+data class PackAdded(val providerIds: List<String>, val skipped: List<PackModules.Skipped>)

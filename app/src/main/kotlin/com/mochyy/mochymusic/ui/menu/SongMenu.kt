@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -55,7 +54,7 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import com.music.innertube.YouTube
+import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.importer.ImportedVersions
 import com.mochyy.mochymusic.importer.TrackMatch
@@ -65,6 +64,7 @@ import com.mochyy.mochymusic.LocalDownloadUtil
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.LocalSyncUtils
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.importer.LocalSongRemoval
 import com.mochyy.mochymusic.constants.ListItemHeight
 import com.mochyy.mochymusic.constants.ListThumbnailSize
 import com.mochyy.mochymusic.db.entities.ArtistEntity
@@ -91,6 +91,7 @@ import com.mochyy.mochymusic.ui.component.SheetHeader
 import com.mochyy.mochymusic.ui.component.SheetHeaderButton
 import com.mochyy.mochymusic.ui.component.SongListItem
 import com.mochyy.mochymusic.ui.menu.songedit.SongEditSheet
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.utils.listItemShape
 import com.mochyy.mochymusic.ui.utils.ShowMediaInfo
 import com.mochyy.mochymusic.viewmodels.CachePlaylistViewModel
@@ -114,6 +115,13 @@ fun SongMenu(
     val playerConnection = LocalPlayerConnection.current ?: return
     val songState = remember(database, originalSong.id) { database.song(originalSong.id) }.collectAsState(initial = originalSong)
     val song = songState.value ?: originalSong
+    val roomSuggest = com.mochyy.mochymusic.ui.screens.together.rememberRoomSuggest(
+        id = song.id,
+        title = song.song.title,
+        artists = song.artists.map { it.name },
+        durationSeconds = song.song.duration,
+        thumbnail = song.song.thumbnailUrl,
+    )
     val downloadUtil = LocalDownloadUtil.current
 
     val download by remember(downloadUtil, originalSong.id) {
@@ -134,8 +142,7 @@ fun SongMenu(
 
     val isPinned by remember(database, song.id) { database.speedDialDao.isPinned(song.id) }.collectAsState(initial = false)
 
-    // the track an import brought this song in as: offers "Choose different version", and makes
-    // Refetch search for that track again rather than only refresh this song's details
+    // the track an import brought this song in as, offers choose different version and makes refetch search for that track agian rather than only refresh this song's details
     val importMatch by produceState<TrackMatch?>(initialValue = null, song.id) {
         value = ImportedVersions.trackFor(context, database, song.id)
     }
@@ -290,9 +297,7 @@ fun SongMenu(
         ),
     ) {
         item {
-            // Download and Play next are what people open a song's menu for, so they get the two
-            // big cards. Then the song-menu mock's four rows - add to playlist, share, album,
-            // artist - and the rest.
+            // download and play next are what people open a song's menu for so they get the two big cards, then the song menu mock's four rows, add to playlist, share, album and artist, and the rest
             SheetActionCardRow {
                 // a song imported from the phone is already a file here; downloading it only looked it up online by name
                 if (!song.song.isLocal) SheetDownloadCard(
@@ -333,6 +338,11 @@ fun SongMenu(
         }
 
         item { Spacer(modifier = Modifier.height(10.dp)) }
+
+        roomSuggest?.let { suggest ->
+            item { Material3MenuGroup(items = listOf(com.mochyy.mochymusic.ui.screens.together.roomSuggestItem(suggest, onDismiss))) }
+            item { Spacer(modifier = Modifier.height(10.dp)) }
+        }
 
         item {
             Material3MenuGroup(
@@ -522,7 +532,23 @@ fun SongMenu(
                             }
                         )
                     )
-                    add(
+                    // a file from the phone is in the local list as long as its row is there, so it gets the list's own remove instead of the library toggle
+                    if (LocalSongRemoval.isPhoneFile(song.id)) add(
+                        Material3MenuItemData(
+                            title = { Text(text = stringResource(R.string.lib_picker_remove_from_list)) },
+                            description = { Text(text = stringResource(R.string.lib_picker_files_stay)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.delete),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                LocalSongRemoval.remove(context, listOf(song.id))
+                                onDismiss()
+                            }
+                        )
+                    ) else add(
                         Material3MenuItemData(
                             title = {
                                 Text(
@@ -550,7 +576,7 @@ fun SongMenu(
 
                                 token?.let {
                                     coroutineScope.launch {
-                                        YouTube.feedback(listOf(it))
+                                        CatalogBackend.feedback(listOf(it))
                                     }
                                 }
 
@@ -657,6 +683,25 @@ fun SongMenu(
                             )
                         )
                     }
+                    // a local file opens the folder it sits in, on the local tab
+                    val folder = song.song.localFolder?.takeIf { song.song.isLocal }
+                    if (folder != null) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.menu_go_to_folder)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.folder),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    onDismiss()
+                                    navController.navigate(com.mochyy.mochymusic.ui.screens.library.localFolderRoute(folder))
+                                }
+                            )
+                        )
+                    }
                     add(
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.refetch)) },
@@ -680,7 +725,7 @@ fun SongMenu(
                                     refetchImported(context, database, match)
                                 } else {
                                     scope.launch(Dispatchers.IO) {
-                                        YouTube.queue(listOf(song.id)).onSuccess {
+                                        CatalogBackend.queue(listOf(song.id)).onSuccess {
                                             val newSong = it.firstOrNull()
                                             if (newSong != null) {
                                                 database.transaction {
@@ -717,11 +762,7 @@ fun SongMenu(
     }
 }
 
-/**
- * Refetch on an imported song: searches for the track it was imported as again, and says what came
- * of it. It used to only refresh this song's own details, so a wrong version stayed wrong and the
- * button looked like it did nothing.
- */
+// refetch on an imported song searches for the track it was imported as again and says what came of it, it used to only refresh the song's own details so a wrong version stayed wrong and the button looked like it did nothing
 private fun refetchImported(context: android.content.Context, database: com.mochyy.mochymusic.db.MusicDatabase, match: TrackMatch) {
     ImportedVersions.scope.launch {
         val switched = ImportedVersions.refetch(context.applicationContext, database, match)

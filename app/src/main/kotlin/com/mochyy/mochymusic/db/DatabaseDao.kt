@@ -12,10 +12,10 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteQuery
-import com.music.innertube.models.PlaylistItem
-import com.music.innertube.models.SongItem
-import com.music.innertube.pages.AlbumPage
-import com.music.innertube.pages.ArtistPage
+import com.mochyy.mochymusic.module.catalog.PlaylistItem
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.AlbumPage
+import com.mochyy.mochymusic.module.catalog.ArtistPage
 import com.mochyy.mochymusic.constants.AlbumSortType
 import com.mochyy.mochymusic.constants.ArtistSongSortType
 import com.mochyy.mochymusic.constants.ArtistSortType
@@ -182,6 +182,15 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE liked ORDER BY likedDate")
     fun likedSongsByCreateDateAsc(): Flow<List<Song>>
 
+    // bounded one-shot liked queries so home and recommender never pull every liked row into memory
+    @Transaction
+    @Query("SELECT * FROM song WHERE liked ORDER BY likedDate DESC LIMIT :limit")
+    suspend fun recentLikedSongs(limit: Int): List<Song>
+
+    @Transaction
+    @Query("SELECT * FROM song WHERE liked ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomLikedSongs(limit: Int): List<Song>
+
     @Transaction
     @Query("SELECT * FROM song WHERE liked ORDER BY title")
     fun likedSongsByNameAsc(): Flow<List<Song>>
@@ -235,6 +244,10 @@ interface DatabaseDao {
     @Transaction
     @Query("SELECT * FROM playlist_song_map WHERE playlistId = :playlistId ORDER BY position")
     fun playlistSongs(playlistId: String): Flow<List<PlaylistSong>>
+
+    @Transaction
+    @Query("SELECT * FROM playlist_song_map WHERE playlistId = :playlistId ORDER BY position, id")
+    fun playlistSongsBlocking(playlistId: String): List<PlaylistSong>
 
     @Query("SELECT DISTINCT playlistId FROM playlist_song_map WHERE songId IN (:songIds)")
     suspend fun playlistIdsContainingSongs(songIds: List<String>): List<String>
@@ -295,6 +308,15 @@ interface DatabaseDao {
     @Query("SELECT COALESCE(SUM(playTime), 0) FROM event")
     fun totalListeningTimeMs(): Flow<Long>
 
+    /** Listening time since a moment, in milliseconds; this year's total on the social profile. */
+    @Query("SELECT COALESCE(SUM(playTime), 0) FROM event WHERE timestamp >= :from")
+    suspend fun listeningTimeSinceMs(from: LocalDateTime): Long
+
+    // listening time inside a half-open window [from, to) for past year totals on the social profile
+    @Query("SELECT COALESCE(SUM(playTime), 0) FROM event WHERE timestamp >= :from AND timestamp < :to")
+    suspend fun listeningTimeBetweenMs(from: LocalDateTime, to: LocalDateTime): Long
+
+    @Transaction
     @Query(
         """
         SELECT s.*
@@ -415,30 +437,26 @@ interface DatabaseDao {
         toTimeStamp: Long? = LocalDateTime.now().toInstant(ZoneOffset.UTC).toEpochMilli(),
     ): Flow<List<SongWithStats>>
 
+    // aggregate play stats in one grouped join and preserve ordering across offset pages
     @Transaction
     @RewriteQueriesToDropUnusedColumns
     @Query(
         """
         SELECT song.*,
-               (SELECT COUNT(1)
-                FROM event
-                WHERE songId = song.id
-                  AND timestamp > :fromTimeStamp AND timestamp <= :toTimeStamp) AS songCountListened,
-               (SELECT SUM(event.playTime)
-                FROM event
-                WHERE songId = song.id
-                  AND timestamp > :fromTimeStamp AND timestamp <= :toTimeStamp) AS timeListened
+               agg.songCountListened,
+               agg.timeListened
         FROM song
-        JOIN (SELECT songId
-                     FROM event
-                     WHERE timestamp > :fromTimeStamp
-                     AND timestamp <= :toTimeStamp
-                     GROUP BY songId
-                     ORDER BY SUM(playTime) DESC
-                     LIMIT :limit)
-        ON song.id = songId
-        LIMIT :limit
-        OFFSET :offset
+        JOIN (SELECT songId,
+                     COUNT(1) AS songCountListened,
+                     SUM(playTime) AS timeListened
+              FROM event
+              WHERE timestamp > :fromTimeStamp
+                AND timestamp <= :toTimeStamp
+              GROUP BY songId
+              ORDER BY timeListened DESC
+              LIMIT :limit OFFSET :offset) AS agg
+          ON song.id = agg.songId
+        ORDER BY agg.timeListened DESC
     """,
     )
     fun mostPlayedSongs(
@@ -754,11 +772,13 @@ interface DatabaseDao {
     @Query("SELECT * FROM set_video_id WHERE videoId = :videoId")
     suspend fun getSetVideoId(videoId: String): SetVideoIdEntity?
 
-    @Transaction
     @Query("SELECT * FROM format WHERE id = :id")
     fun format(id: String?): Flow<FormatEntity?>
 
-    @Transaction
+    // direct lookup for audio cache checks without creating a room flow observer
+    @Query("SELECT * FROM format WHERE id = :id")
+    fun formatBlocking(id: String?): FormatEntity?
+
     @Query("SELECT * FROM lyrics WHERE id = :id")
     fun lyrics(id: String?): Flow<LyricsEntity?>
 
@@ -953,22 +973,22 @@ interface DatabaseDao {
 
     @Transaction
     @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
-    @Query("SELECT * FROM album WHERE bookmarkedAt IS NOT NULL ORDER BY title")
+    @Query("SELECT * FROM album WHERE isUploaded = 1 ORDER BY title")
     fun albumsUploadedByNameAsc(): Flow<List<Album>>
 
     @Transaction
     @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
-    @Query("SELECT * FROM album WHERE bookmarkedAt IS NOT NULL ORDER BY year")
+    @Query("SELECT * FROM album WHERE isUploaded = 1 ORDER BY year")
     fun albumsUploadedByYearAsc(): Flow<List<Album>>
 
     @Transaction
     @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
-    @Query("SELECT * FROM album WHERE bookmarkedAt IS NOT NULL ORDER BY songCount")
+    @Query("SELECT * FROM album WHERE isUploaded = 1 ORDER BY songCount")
     fun albumsUploadedBySongCountAsc(): Flow<List<Album>>
 
     @Transaction
     @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
-    @Query("SELECT * FROM album WHERE bookmarkedAt IS NOT NULL ORDER BY duration")
+    @Query("SELECT * FROM album WHERE isUploaded = 1 ORDER BY duration")
     fun albumsUploadedByLengthAsc(): Flow<List<Album>>
 
     @Transaction
@@ -979,7 +999,7 @@ interface DatabaseDao {
         FROM album
                  JOIN song
                       ON song.albumId = album.id
-        WHERE bookmarkedAt IS NOT NULL
+        WHERE album.isUploaded = 1
         GROUP BY album.id
         ORDER BY SUM(song.totalPlayTime)
     """
@@ -1156,6 +1176,17 @@ interface DatabaseDao {
 
     @Query("UPDATE song SET genre = :genre WHERE id = :songId")
     fun setSongGenre(songId: String, genre: String)
+
+    // local files whose folder hasn't been worked out yet
+    @Query("SELECT * FROM song WHERE isLocal AND localFolder IS NULL AND localUri IS NOT NULL")
+    suspend fun localSongsWithoutFolder(): List<SongEntity>
+
+    @Query("UPDATE song SET localFolder = :folder WHERE id = :songId")
+    fun setLocalFolder(songId: String, folder: String)
+
+    // where each song sits on its album, so a folder holding one album plays in track order
+    @Query("SELECT * FROM song_album_map WHERE songId IN (:songIds)")
+    suspend fun songAlbumMaps(songIds: List<String>): List<SongAlbumMap>
 
     // songs the genres tab can sort: tagged files, plus anything saved, liked or played for a minute, which goes by its artist's genre
     @Transaction
@@ -1334,6 +1365,10 @@ interface DatabaseDao {
     @Query("UPDATE song SET isDownloaded = :downloaded, dateDownload = :date WHERE id = :songId")
     fun updateDownloadedInfo(songId: String, downloaded: Boolean, date: LocalDateTime?)
 
+    // a song downloaded again (a playlist downloaded over, a retry) keeps the date it first finished, or sorting by date added scrambled after every batch
+    @Query("UPDATE song SET dateDownload = CASE WHEN isDownloaded = 1 AND dateDownload IS NOT NULL THEN dateDownload ELSE :date END, isDownloaded = 1 WHERE id = :songId")
+    fun markDownloaded(songId: String, date: LocalDateTime)
+
     @Transaction
     @Query("SELECT * FROM song WHERE isUploaded = 1 ORDER BY dateDownload")
     fun uploadedSongsByCreateDateAsc(): Flow<List<Song>>
@@ -1423,6 +1458,11 @@ interface DatabaseDao {
     @Transaction
     @Query("SELECT * FROM event ORDER BY rowId DESC")
     fun events(): Flow<List<EventWithSong>>
+
+    // indexed time-window query so home recommender skips scanning play history older than the window
+    @Transaction
+    @Query("SELECT * FROM event WHERE timestamp >= :fromTimeStamp ORDER BY timestamp DESC")
+    suspend fun eventsSince(fromTimeStamp: Long): List<EventWithSong>
 
     /** The newest [limit] plays, for callers that only need the head of [events]. */
     @Transaction
@@ -1589,6 +1629,26 @@ interface DatabaseDao {
     @Query("DELETE FROM playlist_song_map WHERE playlistId = :playlistId")
     fun clearPlaylist(playlistId: String)
 
+    /** Playlists that have a shared copy on mochy's server. */
+    @Query("SELECT * FROM playlist WHERE remoteId IS NOT NULL")
+    fun sharedPlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlist WHERE remoteId = :remoteId LIMIT 1")
+    fun playlistByRemoteId(remoteId: String): PlaylistEntity?
+
+    /** A playlist's songs in order, as bare rows, for shared playlist sync to compare against the server. */
+    @Query("SELECT * FROM playlist_song_map WHERE playlistId = :playlistId ORDER BY position")
+    fun songMapsFlow(playlistId: String): Flow<List<PlaylistSongMap>>
+
+    @Query("UPDATE playlist_song_map SET remoteEntryId = :entryId, remotePos = :pos, addedBy = COALESCE(:addedBy, addedBy) WHERE id = :rowId")
+    fun setRemoteEntry(rowId: Int, entryId: String, pos: String?, addedBy: String?)
+
+    @Query("UPDATE playlist_song_map SET position = position + 1 WHERE playlistId = :playlistId AND position >= :from")
+    fun shiftPositionsFrom(playlistId: String, from: Int)
+
+    @Query("UPDATE playlist_song_map SET position = position - 1 WHERE playlistId = :playlistId AND position > :after")
+    fun closePositionGap(playlistId: String, after: Int)
+
     @Transaction
     @Query("SELECT * FROM artist WHERE name = :name")
     fun artistByName(name: String): ArtistEntity?
@@ -1737,13 +1797,21 @@ interface DatabaseDao {
         // whatever was edited by hand stays, a refetch only freshens the rest
         val edit = songEditBlocking(song.id)
         val mediaMetadata = edit?.applyTo(fetched) ?: fetched
+        val editedAlbum = edit?.album
         update(
             song.song.copy(
                 title = mediaMetadata.title,
                 duration = mediaMetadata.duration,
                 thumbnailUrl = mediaMetadata.thumbnailUrl,
-                albumId = mediaMetadata.album?.id,
-                albumName = edit?.album ?: mediaMetadata.album?.title,
+                albumId = when {
+                    editedAlbum != null -> null
+                    else -> mediaMetadata.album?.id
+                },
+                albumName = when {
+                    editedAlbum == "" -> null
+                    editedAlbum != null -> editedAlbum
+                    else -> mediaMetadata.album?.title
+                },
                 libraryAddToken = mediaMetadata.libraryAddToken,
                 libraryRemoveToken = mediaMetadata.libraryRemoveToken
             ),
@@ -1756,7 +1824,7 @@ interface DatabaseDao {
                 ArtistEntity(
                     id = artistId,
                     name = artist.name,
-                    channelId = artist.id,
+                    channelId = artistId.takeIf { it.startsWith("UC") },
                 ),
             )
             insert(
@@ -1820,8 +1888,7 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(imported: ImportedSong)
 
-    // Only songs still in the library or liked count as a service's: one taken back out of both
-    // is gone from the user's music, and listing it under "Spotify" would bring it back.
+    // only songs still in the library or liked count as a service's, one taken back out of both is gone from the user's music and listing it under spotify would bring it back
 
     @Query(
         "SELECT imported_song.source, COUNT(*) AS songCount FROM imported_song " +
@@ -1869,12 +1936,13 @@ interface DatabaseDao {
     @Query("SELECT DISTINCT songId FROM imported_song")
     fun importedSongIds(): List<String>
 
-    /**
-     * The songs imported from anywhere but [source]. YouTube sync passes its own source: the songs
-     * it brought in follow the YouTube library, so they may leave it again.
-     */
+    // the songs imported from anywhere but the source, youtube sync passes its own source since the songs it brought in follow the youtube library so they may leave it again
     @Query("SELECT DISTINCT songId FROM imported_song WHERE source != :source")
     fun importedSongIdsExcept(source: String): List<String>
+
+    // the services a song was imported from, none when it came in some other way
+    @Query("SELECT source FROM imported_song WHERE songId = :songId")
+    fun importSourcesOf(songId: String): List<String>
 
     @Query("DELETE FROM imported_song WHERE songId = :songId AND source = :source")
     fun deleteImportedSong(songId: String, source: String)

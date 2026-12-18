@@ -45,7 +45,7 @@ import androidx.core.net.toUri
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
-import com.music.innertube.YouTube
+import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.LocalDatabase
 import com.mochyy.mochymusic.LocalDownloadUtil
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -89,6 +89,7 @@ fun PlaylistMenu(
     val context = LocalContext.current
     val database = LocalDatabase.current
     val downloadUtil = LocalDownloadUtil.current
+    val syncUtils = com.mochyy.mochymusic.LocalSyncUtils.current
     val playerConnection = LocalPlayerConnection.current ?: return
     val dbPlaylist by remember(database, playlist.id) { database.playlist(playlist.id) }.collectAsState(initial = playlist)
     var songs by remember {
@@ -115,6 +116,22 @@ fun PlaylistMenu(
 
     val isPinned by remember(database, playlist.id) { database.speedDialDao.isPinned(playlist.id) }.collectAsState(initial = false)
     val resync = rememberPlaylistResync(playlist.id, playlist.playlist.browseId, navController, onDismiss)
+    val currentPlaylist = dbPlaylist ?: playlist
+    val imported by remember(database, currentPlaylist.id) { database.importedPlaylist(currentPlaylist.id) }.collectAsState(initial = null)
+    val (sharedPlaylists, canCreateMochyLink) = rememberPlaylistLinkDeps()
+    val mochyUrl = currentPlaylist.playlist.remoteId?.let { com.mochyy.mochymusic.social.SharedPlaylists.webUrl(it) }
+    val ytUrl = remember(currentPlaylist.playlist.browseId, imported) { youtubePlaylistUrl(currentPlaylist.playlist.browseId, imported) }
+    val externalUrl = remember(imported) { externalPlaylistUrl(imported) }
+    val effectiveShareLink = mochyUrl ?: ytUrl ?: externalUrl ?: currentPlaylist.playlist.shareLink
+    val profileShare = if (autoPlaylist != true && downloadPlaylist != true) {
+        com.mochyy.mochymusic.ui.screens.social.rememberLocalPlaylistProfileShare(
+            playlistId = currentPlaylist.id,
+            browseId = currentPlaylist.playlist.browseId,
+            remoteId = currentPlaylist.playlist.remoteId,
+            title = currentPlaylist.playlist.name,
+            cover = currentPlaylist.playlist.thumbnailUrl ?: currentPlaylist.thumbnails.firstOrNull(),
+        )
+    } else null
 
     LaunchedEffect(songs) {
         if (songs.isEmpty()) return@LaunchedEffect
@@ -210,20 +227,10 @@ fun PlaylistMenu(
                         showDeletePlaylistDialog = false
                         onDismiss()
                         database.transaction {
-
-                            if (playlist.playlist.bookmarkedAt != null) {
-
-                                update(playlist.playlist.toggleLike())
-                            }
-
                             delete(playlist.playlist)
                         }
-
-                        coroutineScope.launch(Dispatchers.IO) {
-                            playlist.playlist.browseId?.let { YouTube.deletePlaylist(it) }
-                            // Its generated or picked cover is no use to anyone now.
-                            PlaylistCoverStore.deleteStale(context.applicationContext, playlist.id, null)
-                        }
+                        // runs on SyncUtils' application scope + durable offline queue so closing the menu never cancels deletion on YouTube
+                        syncUtils.deleteSyncedPlaylist(playlist.playlist, deleteLocally = false)
                     }
                 ) {
                     Text(text = stringResource(android.R.string.ok))
@@ -337,7 +344,7 @@ fun PlaylistMenu(
                                     },
                                     onClick = {
                                         coroutineScope.launch(Dispatchers.IO) {
-                                            YouTube.playlist(browseId).getOrNull()?.playlist?.let { playlistItem ->
+                                            CatalogBackend.playlist(browseId).getOrNull()?.playlist?.let { playlistItem ->
                                                 playlistItem.radioEndpoint?.let { radioEndpoint ->
                                                     withContext(Dispatchers.Main) {
                                                         playerConnection.playQueue(YouTubeQueue(radioEndpoint))
@@ -436,6 +443,7 @@ fun PlaylistMenu(
                                         context = context,
                                         topSongId = songs.firstOrNull()?.id,
                                         topSongArtworkUrl = songs.firstOrNull()?.song?.thumbnailUrl,
+                                        syncUtils = syncUtils,
                                     )
                                 }
                             )
@@ -475,6 +483,7 @@ fun PlaylistMenu(
                         )
                     )
                     resync.menuItem()?.let(::add)
+                    profileShare?.let { add(com.mochyy.mochymusic.ui.screens.social.profileShareItem(it, onDismiss)) }
                     if (downloadPlaylist != true) {
                         add(
                             when (downloadState) {
@@ -559,7 +568,44 @@ fun PlaylistMenu(
                             )
                         )
                     }
-                    playlist.playlist.shareLink?.let { shareLink ->
+                    if (autoPlaylist != true && downloadPlaylist != true && (currentPlaylist.playlist.remoteId != null || canCreateMochyLink)) {
+                        add(
+                            copyMochyPlaylistLinkItem(
+                                context = context,
+                                title = currentPlaylist.playlist.name,
+                                existingRemoteId = currentPlaylist.playlist.remoteId,
+                                onCreateLink = { done -> sharedPlaylists.shareLinkSoon(currentPlaylist.id, done) },
+                                onDismiss = onDismiss,
+                            )
+                        )
+                    }
+                    if (ytUrl != null) {
+                        add(
+                            copyYouTubePlaylistLinkItem(
+                                context = context,
+                                title = currentPlaylist.playlist.name,
+                                ytUrl = ytUrl,
+                                onDismiss = onDismiss,
+                            )
+                        )
+                    } else if (externalUrl != null) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.copy_link)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.link),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    copyPlaylistLink(context, currentPlaylist.playlist.name, externalUrl, R.string.link_copied)
+                                    onDismiss()
+                                }
+                            )
+                        )
+                    }
+                    effectiveShareLink?.let { shareLink ->
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.share)) },

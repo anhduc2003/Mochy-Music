@@ -61,6 +61,13 @@ data class FeedModule(
     /** where a linked module is added from, or the page a web one opens */
     val link: String?,
     val postUrl: String,
+    /** how many people added it from the store, counted once each */
+    val downloads: Int = 0,
+    /** the hub tile and the row inside it, as the feed read them from the manifest and the post's flairs */
+    val category: String? = null,
+    val subcategory: String? = null,
+    /** a free zip's copy on mochy's cdn, fetched without asking the feed; null until the feed has copied it, and always for paid ones */
+    val zipUrl: String? = null,
 )
 
 /** how the store gets a module: its post's zip, a link added like a pasted one, a web page it opens, or a pack of several */
@@ -76,16 +83,39 @@ data class PackItem(
     val size: Long?,
     val icon: String?,
     val link: String?,
+    /** this zip's copy on mochy's cdn, like [FeedModule.zipUrl] */
+    val zipUrl: String? = null,
 )
 
 enum class FeedKind { Look, Player, Source, Other }
+
+/** the store's charts, each a page of its own; [wire] is the feed's name for it */
+enum class StoreChart(val wire: String) {
+    TopPicks("top_picks"),
+    Popular("popular"),
+    MustHave("must_have"),
+    HiRes("hi_res"),
+    Minigames("minigame"),
+    ;
+
+    companion object {
+        fun fromWire(wire: String?): StoreChart? = entries.firstOrNull { it.wire == wire }
+    }
+}
 
 /** who's signed in, for the chip at the top; [member] is whether they're in mochy's bar */
 data class FeedPerson(val name: String, val avatar: String?, val member: Boolean, val invite: String?)
 
 sealed interface FeedResult {
-    /** [chart] is best from community in order, [categories] the forum's tags the chips offer */
-    data class Modules(val person: FeedPerson, val modules: List<FeedModule>, val chart: List<FeedModule>, val categories: List<String>) : FeedResult
+    /** [chart] is best from community in order, [categories] the forum's tags the chips offer, [popular] the most added first, [collections] the mods' charts */
+    data class Modules(
+        val person: FeedPerson,
+        val modules: List<FeedModule>,
+        val chart: List<FeedModule>,
+        val categories: List<String>,
+        val popular: List<FeedModule> = emptyList(),
+        val collections: Map<StoreChart, List<FeedModule>> = emptyMap(),
+    ) : FeedResult
     data class NotMember(val person: FeedPerson?, val invite: String?) : FeedResult
     data object SignedOut : FeedResult
     /** the feed hasn't read the forums yet, a minute or so after it's first set up */
@@ -143,7 +173,7 @@ class ModuleFeed @Inject constructor(
         // the sign-in page opens in a browser, so the build's signature rides along in the link instead of a header
         val (time, signature) = StoreSignature.sign(context, "GET", "/login", state) ?: return null
         prefs.edit { putString(StateKey, "${System.currentTimeMillis()}|$state") }
-        return Uri.parse("$FeedUrl/login").buildUpon()
+        return Uri.parse("$LoginUrl/login").buildUpon()
             .appendQueryParameter("state", state)
             .appendQueryParameter("t", time)
             .appendQueryParameter("sig", signature)
@@ -183,23 +213,56 @@ class ModuleFeed @Inject constructor(
         if (session != null) runCatching { call(Request.Builder().url("$FeedUrl/signout").post(ByteArray(0).toRequestBody()), session)?.close() }
     }
 
-    suspend fun load(): FeedResult = withContext(Dispatchers.IO) {
+    // the last list the feed gave and when, so opening the store again or one of its charts doesn't ask the worker again straight away
+    private class Cached(val at: Long, val session: String, val page: FeedResult.Modules)
+
+    @Volatile private var lastModules: Cached? = null
+
+    /** the feed's list; one from the last minute for the same sign-in is handed back as it is unless [fresh] */
+    suspend fun load(fresh: Boolean = false): FeedResult {
         // this fork's own store first: the official feed only answers builds signed with mochy's key,
         // so rather than the "you're using a fork" page the store lists what modules/catalog.json holds
-        ownStore()?.let { return@withContext it }
-        if (!isSetUp) return@withContext FeedResult.Offline
+        withContext(Dispatchers.IO) { ownStore() }?.let { return it }
+        val session = _session.value
+        val last = lastModules
+        if (!fresh && last != null && last.session == session && android.os.SystemClock.elapsedRealtime() - last.at < CacheMs) return last.page
+        return fetch().also { result ->
+            lastModules = if (result is FeedResult.Modules && session != null) Cached(android.os.SystemClock.elapsedRealtime(), session, result) else null
+        }
+    }
+
+    /** tells the feed a linked or web module was added from the store, once per module on this phone, since those never download a zip it could count */
+    suspend fun reportAdded(postId: String) = withContext(Dispatchers.IO) {
+        if (!isSetUp || !isAllowed() || !PostIdPattern.matches(postId)) return@withContext
+        val reported = prefs.getStringSet(ReportedKey, emptySet()).orEmpty()
+        if (postId in reported) return@withContext
+        val session = _session.value ?: return@withContext
+        val ok = runCatching {
+            call(Request.Builder().url("$FeedUrl/modules/$postId/download").post(ByteArray(0).toRequestBody()), session)?.use { it.isSuccessful || it.code == 204 }
+        }.getOrNull() == true
+        // only remembered once it landed, and kept short so the set can't grow without end
+        if (ok) prefs.edit { putStringSet(ReportedKey, (reported + postId).toList().takeLast(500).toSet()) }
+    }
+
+    private suspend fun fetch(): FeedResult = withContext(Dispatchers.IO) {
+        if (!isSetUp) return@withContext FeedResult.NotSetUp
         // a build without the official key and signature would only be turned away, so it doesn't ask; experimental can pretend to be one, to see what a fork gets
         if (!isAllowed()) return@withContext FeedResult.Unofficial
         val session = _session.value ?: return@withContext FeedResult.SignedOut
+        val added = prefs.getStringSet(DirectAddsKey, emptySet()).orEmpty()
+        val request = Request.Builder().url("$FeedUrl/modules")
+        if (added.isNotEmpty()) request.header("X-Mochy-Added", added.joinToString(","))
         val response = try {
-            call(Request.Builder().url("$FeedUrl/modules"), session) ?: return@withContext FeedResult.Unofficial
+            call(request, session) ?: return@withContext FeedResult.Unofficial
         } catch (e: IOException) {
             return@withContext FeedResult.Offline
         }
         response.use {
             val body = runCatching { JSONObject(it.body.string()) }.getOrNull() ?: JSONObject()
             when (it.code) {
-                200 -> modulesPage(body)
+                200 -> modulesPage(body).also { _ ->
+                    if (added.isNotEmpty()) prefs.edit { putStringSet(DirectAddsKey, prefs.getStringSet(DirectAddsKey, emptySet()).orEmpty() - added) }
+                }
                 401 -> FeedResult.SignedOut.also { forgetSession() }
                 403 -> if (body.optString("error") == "unofficial_build") {
                     forgetSession()
@@ -221,6 +284,16 @@ class ModuleFeed @Inject constructor(
         val session = _session.value ?: return@withContext null
         val folder = File(context.cacheDir, "module_browser").apply { mkdirs() }
         val file = File(folder, if (item != null) "$postId-$item.zip" else "$postId.zip")
+        // a free zip comes straight from the cdn when the list gave its address; the feed is only asked when that fails, like right after an /update
+        directZipUrl(postId, item)?.let { direct ->
+            val saved = runCatching {
+                client.newCall(Request.Builder().url(direct).build()).execute().use { res -> if (res.isSuccessful) saveCapped(res, file) else null }
+            }.getOrNull()
+            if (saved != null) {
+                rememberDirectDownload(postId)
+                return@withContext saved
+            }
+        }
         val url = if (item != null) "$FeedUrl/modules/$postId/zip?item=${Uri.encode(item)}" else "$FeedUrl/modules/$postId/zip"
         runCatching {
             val response = call(Request.Builder().url(url), session) ?: return@runCatching null
@@ -231,26 +304,7 @@ class ModuleFeed @Inject constructor(
                     return@use null
                 }
                 if (!res.isSuccessful) return@use null
-                // cap zip downloads so a busted or shady response can't nuke storage
-                val buffer = ByteArray(16 * 1024)
-                var written = 0L
-                val ok = file.outputStream().use { out ->
-                    val input = res.body.byteStream()
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) return@use true
-                        written += n
-                        if (written > MaxZipBytes) return@use false
-                        out.write(buffer, 0, n)
-                    }
-                    @Suppress("UNREACHABLE_CODE")
-                    false
-                }
-                if (!ok) {
-                    file.delete()
-                    return@use null
-                }
-                file
+                saveCapped(res, file)
             }
         }.getOrNull()
     }
@@ -267,6 +321,41 @@ class ModuleFeed @Inject constructor(
         }
     }.getOrNull()
 
+    // the cdn copy from the last list this phone got, if that list is still in memory
+    private fun directZipUrl(postId: String, item: String?): String? {
+        val module = lastModules?.page?.modules?.firstOrNull { it.id == postId } ?: return null
+        return if (item != null) module.pack.firstOrNull { it.id == item }?.zipUrl else module.zipUrl
+    }
+
+    // the feed never sees a download from the cdn, so it's told on the next visit to the list and still counts for popular
+    private fun rememberDirectDownload(postId: String) {
+        val pending = prefs.getStringSet(DirectAddsKey, emptySet()).orEmpty()
+        prefs.edit { putStringSet(DirectAddsKey, (pending + postId).toList().takeLast(MaxDirectAdds).toSet()) }
+    }
+
+    // cap zip downloads so a busted or shady response can't nuke storage
+    private fun saveCapped(res: Response, file: File): File? {
+        val buffer = ByteArray(16 * 1024)
+        var written = 0L
+        val ok = file.outputStream().use { out ->
+            val input = res.body.byteStream()
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) return@use true
+                written += n
+                if (written > MaxZipBytes) return@use false
+                out.write(buffer, 0, n)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            false
+        }
+        if (!ok) {
+            file.delete()
+            return null
+        }
+        return file
+    }
+
     // every call carries the build's native signature over what it asks for, and never goes out unsigned
     private fun call(request: Request.Builder, session: String): Response? {
         if (!isAllowed()) return null
@@ -277,6 +366,7 @@ class ModuleFeed @Inject constructor(
     }
 
     private fun forgetSession() {
+        lastModules = null
         prefs.edit { remove(SessionKey) }
         com.mochyy.mochymusic.modules.security.SecretGuard.clear("module_feed")
         _session.value = null
@@ -289,12 +379,19 @@ class ModuleFeed @Inject constructor(
     private fun modulesPage(body: JSONObject): FeedResult.Modules {
         val modules = modulesOf(body)
         val byId = modules.associateBy { it.id }
-        val chart = body.optJSONArray("chart")?.let { ids -> (0 until ids.length()).mapNotNull { byId[ids.optString(it)] } }.orEmpty()
+        fun idsOf(array: org.json.JSONArray?) = array?.let { ids -> (0 until ids.length()).mapNotNull { byId[ids.optString(it)] } }.orEmpty()
+        val chart = idsOf(body.optJSONArray("chart"))
+        val lists = body.optJSONObject("collections")
+        val collections = StoreChart.entries
+            .filter { it != StoreChart.TopPicks && it != StoreChart.Popular }
+            .associateWith { idsOf(lists?.optJSONArray(it.wire)) }
         return FeedResult.Modules(
             person = personOf(body.optJSONObject("me")) ?: FeedPerson("", null, member = true, invite = null),
             modules = modules,
             chart = chart,
             categories = body.optJSONArray("categories")?.let { names -> (0 until names.length()).map { names.optString(it) } }.orEmpty().filter { it.isNotBlank() },
+            popular = idsOf(body.optJSONArray("popular")),
+            collections = collections,
         )
     }
 
@@ -309,6 +406,7 @@ class ModuleFeed @Inject constructor(
             size = item.optLong("size", -1).takeIf { it >= 0 && !item.isNull("size") },
             icon = item.optString("icon").takeIf { it.startsWith("https://") },
             link = item.optString("link").takeIf { it.startsWith("https://") },
+            zipUrl = item.optString("zip").takeIf(OwnZipPattern::matches),
         )
     }
 
@@ -351,6 +449,10 @@ class ModuleFeed @Inject constructor(
                 size = item.optLong("size", -1).takeIf { it >= 0 && !item.isNull("size") },
                 updated = item.optLong("updated", -1).takeIf { it > 0 },
                 postUrl = item.optString("postUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+                downloads = item.optInt("downloads", 0).coerceAtLeast(0),
+                category = item.optString("category").takeIf { it.isNotBlank() && !item.isNull("category") },
+                subcategory = item.optString("subcategory").takeIf { it.isNotBlank() && !item.isNull("subcategory") },
+                zipUrl = item.optString("zip").takeIf(OwnZipPattern::matches),
             )
         }
     }
@@ -408,8 +510,20 @@ class ModuleFeed @Inject constructor(
 
         /** how many modules the featured row over the categories holds */
         private const val FeaturedCount = 3
+        // Discord OAuth2 callback is registered on the workers.dev host; /login shares the same worker and session store
+        const val LoginUrl = "https://mochy-module-feed.mochyy.workers.dev"
+        // public r2 host for store icons and pictures so image loads skip the worker
+        const val AssetsUrl = "https://cdn.mochy.fun"
 
         private const val SessionKey = "session"
+        // the store's list is kept this long before it's asked for again
+        private const val CacheMs = 60_000L
+        // posts whose linked or web module this phone already said it added
+        private const val ReportedKey = "reported_adds"
+        // posts whose zip came from the cdn, waiting to ride along on the next visit to the list
+        private const val DirectAddsKey = "direct_adds"
+        // the feed reads at most this many per visit
+        private const val MaxDirectAdds = 20
         private const val PrefsName = "module_browser"
         private const val StateKey = "state"
         private const val StateTtlMs = 15 * 60_000L
@@ -418,7 +532,10 @@ class ModuleFeed @Inject constructor(
         private val PostIdPattern = Regex("^\\d+$")
         private val ItemIdPattern = Regex("^[A-Za-z0-9_-]{1,128}$")
         // only the feed's own icon and picture addresses, never anything else on its host
-        private val OwnPicturePattern = Regex("^" + Regex.escape(FeedUrl) + "/(icons/\\d+|pictures/\\d+/\\w+)$")
+        private val OwnPicturePattern = Regex("^(" + Regex.escape(FeedUrl) + "|" + Regex.escape(AssetsUrl) + ")/(icons/\\d+|pictures/\\d+/\\w+)$")
+
+        // only the cdn's copies of store zips, so a changed list can't point a download anywhere else
+        private val OwnZipPattern = Regex("^" + Regex.escape(AssetsUrl) + "/zips/\\d+/[0-9a-f]{32}/[\\w.-]+$")
 
         /** true for a store icon, banner or preview the feed serves itself; modules stay locked out of the feed, but the store still shows these */
         fun isOwnPicture(url: String?): Boolean = url != null && FeedUrl.isNotBlank() && OwnPicturePattern.matches(url)

@@ -4,12 +4,16 @@ package com.mochyy.mochymusic.discord
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import com.mochyy.mochymusic.ui.player.LarpLevel
+import com.mochyy.mochymusic.ui.player.larpLevelFrom
+import com.mochyy.mochymusic.ui.player.larpQualityString
 import com.mochyy.mochymusic.utils.OfflineMode
 import com.mochyy.mochymusic.utils.dataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -21,6 +25,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -43,12 +49,8 @@ import javax.inject.Singleton
 /** How the Discord status is doing, for the line under the switch. */
 enum class PresenceConnection { Off, Idle, Connecting, Live, Retrying }
 
-/**
- * Keeps the Discord status in step with the player. MusicService reports what's playing through
- * [update]; this sends it to Discord when something people can see has changed, no faster than the
- * user's refresh interval, and takes it down when the music stops.
- */
-@OptIn(FlowPreview::class)
+// keeps the discord status in step with the player, the music service reports what's playing and this sends it wehn something people can see has changed no faster than the user's refresh interval and takes it down when the music stops
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @Singleton
 class DiscordPresence @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -58,8 +60,18 @@ class DiscordPresence @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
-    /** what the player last reported, for the Discord page's preview */
-    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
+
+    private val larpLevel: StateFlow<LarpLevel?> = context.dataStore.data
+        .map(::larpLevelFrom)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** what the player last reported (with Larp quality applied when active), for the Discord page's preview */
+    val nowPlaying: StateFlow<NowPlaying?> = combine(_nowPlaying, larpLevel) { track, larp ->
+        track?.withLarp(larp)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private fun NowPlaying.withLarp(level: LarpLevel?): NowPlaying =
+        if (level == null) this else copy(quality = larpQualityString(context, level))
 
     val settings: StateFlow<PresenceSettings> = context.dataStore.data
         .map(PresenceSettings::from)
@@ -128,11 +140,18 @@ class DiscordPresence @Inject constructor(
     }
 
     private suspend fun follow() {
-        combine(auth.signedIn.onEach { signedInNow = it }, settings.debounce(SettingsSettleMs), _nowPlaying, nudges) { signedIn, settings, track, _ ->
-            Triple(signedIn, settings, track)
-        }.collectLatest { (signedIn, settings, track) ->
+        // stay quiet on track and preference changes while discord presence is turned off or signed out
+        combine(auth.signedIn.onEach { signedInNow = it }, settings.debounce(SettingsSettleMs)) { signedIn, currentSettings ->
+            signedIn to currentSettings
+        }.flatMapLatest { (signedIn, currentSettings) ->
+            if (!auth.isConfigured || !signedIn || !currentSettings.enabled) {
+                flowOf(Triple(false, currentSettings, null as NowPlaying?))
+            } else {
+                combine(nowPlaying, nudges) { track, _ -> Triple(true, currentSettings, track) }
+            }
+        }.collectLatest { (active, settings, track) ->
             when {
-                !auth.isConfigured || !signedIn || !settings.enabled -> {
+                !active -> {
                     hide()
                     _connection.value = PresenceConnection.Off
                 }
@@ -146,10 +165,7 @@ class DiscordPresence @Inject constructor(
         }
     }
 
-    /**
-     * Keeps [track] on the profile until something changes (which cancels this). A paused song
-     * stays up for a while, frozen, then comes down so the profile doesn't claim it forever.
-     */
+    // keeps the track on the profile until something changes, a paused song stays up for a while frozen and then comes down so the profile doesn't claim it forever
     private suspend fun show(track: NowPlaying, settings: PresenceSettings) {
         if (!track.isPlaying) {
             val now = System.currentTimeMillis()
@@ -188,10 +204,7 @@ class DiscordPresence @Inject constructor(
         }
     }
 
-    /**
-     * The same status again isn't worth a message, unless a picture is ready now that wasn't
-     * last time: a spinning one finished, or one Discord couldn't take (retried once a minute).
-     */
+    // the same status again isn't worth a message unless a picture is ready now that wasn't last time, a spinning one finished or one discord couldn't take which is retried once a minute
     private fun worthSending(activity: PresenceActivity, previous: Sent?): Boolean {
         if (previous == null || !activity.looksLike(previous.activity)) return true
         if (picturesChanged(activity, previous)) return true
@@ -219,10 +232,7 @@ class DiscordPresence @Inject constructor(
             readyNow(activity.smallImage, previous.smallAsset)
     }
 
-    /**
-     * Spaces messages by the user's refresh interval, and keeps under Discord's own limit for
-     * status updates (five in twenty seconds), which closes the connection when it's crossed.
-     */
+    // spaces messages by the user's refresh interval and keeps under discord's own limit of five status updates in twenty seconds, which closes the connection when crossed
     private suspend fun waitForTurn(refreshSeconds: Int) {
         val now = System.currentTimeMillis()
         val sinceLast = recentSends.lastOrNull()?.let { now - it } ?: Long.MAX_VALUE
@@ -321,10 +331,7 @@ class DiscordPresence @Inject constructor(
         }
     }
 
-    /**
-     * The addresses that can stand for [picture], best first. A rotating picture falls back to the
-     * still artwork, while its GIF is being made or if Discord won't take the GIF's host.
-     */
+    // the addresses that can stand for the picture, best first, a rotating picture falls back to the still artwork while its gif is made or if discord won't take the gif's host
     private fun candidatesFor(picture: PresencePicture?): List<String> = when (picture) {
         null -> emptyList()
         is PresencePicture.Web -> listOf(picture.url)

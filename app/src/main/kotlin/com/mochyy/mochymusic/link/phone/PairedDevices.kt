@@ -39,10 +39,13 @@ data class PairedDevice(
     // a tv's library is replaced by this phone's and kept in step
     val mirrorLibrary: Boolean = true,
 ) {
-    // only a paired tv syncing or streaming from this phone can use the link while mochy is closed;
-    // phones, tablets and computers steering this phone need mochy's activity alive anyway
+    // only a paired tv syncing or streaming from this phone can use the link while mochy is closed, phones, tablets and computers steer it only while mochy is open or its music plays
     val needsBackgroundLink: Boolean
         get() = kind.isTv && (mirrorLibrary || streamLocal)
+
+    // a phone, tablet or computer allowed to play, skip and change things on this phone
+    val steersThis: Boolean
+        get() = !kind.isTv && remoteControl
 }
 
 // a paired device that's around right now, with where it listens for this phone
@@ -100,7 +103,12 @@ internal object PairedDeviceStore {
         return devices
     }
 
+    // cache paired status in memory so volume key presses and ui reads skip shared preferences lookups
+    @Volatile
+    private var cachedHasAny: Boolean? = null
+
     fun write(prefs: SharedPreferences, list: List<PairedDevice>) {
+        cachedHasAny = list.isNotEmpty()
         SecretGuard.register("link_devices", *list.map { it.key }.toTypedArray())
         val array = JSONArray(
             list.map {
@@ -124,8 +132,11 @@ internal object PairedDeviceStore {
     }
 
     fun hasAny(prefs: SharedPreferences): Boolean {
+        cachedHasAny?.let { return it }
         val saved = prefs.getString(ListKey, null)
-        return !saved.isNullOrBlank() && saved != "[]"
+        val result = !saved.isNullOrBlank() && saved != "[]"
+        cachedHasAny = result
+        return result
     }
 
     // checks without unsealing keys whether any paired device can actually use the link in the background

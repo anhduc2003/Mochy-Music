@@ -37,8 +37,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +78,9 @@ import com.mochyy.mochymusic.ui.component.rememberResourcePainter
 import com.mochyy.mochymusic.ui.player.findActivity
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.screens.setup.PhotoCropperContainer
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.utils.AppIcon
 import com.mochyy.mochymusic.utils.AppIconColor
 import com.mochyy.mochymusic.utils.AppIconFamily
@@ -91,7 +92,7 @@ import com.mochyy.mochymusic.ui.component.RemoteFocus
 
 private val TileSize = 66.dp
 // close to a launcher's squircle, so the tile reads as the icon it will be
-private val TileShape = RoundedCornerShape(TileSize * 0.27f)
+private val TileShape by squarable { RoundedCornerShape(TileSize * 0.27f) }
 private val TileRing = Color.White.copy(alpha = 0.12f)
 private val TileRingPicked = Color.White.copy(alpha = 0.9f)
 
@@ -153,6 +154,7 @@ internal fun IconsSection() {
             enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
             exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
         ) {
+            val art = rememberIconArt()
             Column {
                 GalleryIconSection(
                     hasGalleryIcon = hasGalleryIcon,
@@ -270,7 +272,7 @@ private fun PickedIcon(
             if (galleryActive) {
                 GalleryIconArt(version = galleryVersion, picked = true)
             } else {
-                IconArt(icon = icon, art = art, picked = true)
+                IconArt(icon = icon, painter = art.getValue(icon.foreground), picked = true)
             }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -495,7 +497,7 @@ private fun IconTile(icon: AppIcon, art: Map<Int, Painter>, picked: Boolean, onC
     ) {
         IconArt(
             icon = icon,
-            art = art,
+            painter = art.getValue(icon.foreground),
             picked = picked,
             modifier = Modifier
                 .pressBounce(interaction, pressedScale = 0.94f)
@@ -506,9 +508,9 @@ private fun IconTile(icon: AppIcon, art: Map<Int, Painter>, picked: Boolean, onC
     }
 }
 
-/** the icon as the launcher will draw it: its background, and its art at the adaptive icon's 108 to 72 crop */
+// draws the launcher icon preview with its adaptive crop and animated ring
 @Composable
-private fun IconArt(icon: AppIcon, art: Map<Int, Painter>, picked: Boolean, modifier: Modifier = Modifier) {
+private fun IconArt(icon: AppIcon, painter: Painter, picked: Boolean, modifier: Modifier = Modifier) {
     val ring by animateColorAsState(if (picked) TileRingPicked else TileRing, tween(220), label = "iconRing")
     // a custom tile fades between colours as they're picked; a see-through one has nothing behind its art
     val fill by animateColorAsState(icon.background?.let { colorResource(it) } ?: Color.Transparent, tween(220), label = "iconFill")
@@ -521,7 +523,7 @@ private fun IconArt(icon: AppIcon, art: Map<Int, Painter>, picked: Boolean, modi
             .border(if (picked) 2.dp else 1.dp, ring, TileShape),
     ) {
         Image(
-            painter = art.getValue(icon.foreground),
+            painter = painter,
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier.requiredSize(TileSize * 1.5f),

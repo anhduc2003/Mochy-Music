@@ -20,6 +20,9 @@ import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
 private val migratedToPlatformKey = booleanPreferencesKey("appLanguageMigratedToPlatform")
+private const val FastPrefsName = "app_language_fast"
+private const val FastMigratedKey = "migrated_platform"
+private const val FastSelectionKey = "selection"
 
 /** Normalizes legacy language tags to the resource locale shipped by the app. */
 internal fun canonicalUiTag(tag: String): String = when (tag.lowercase(Locale.ROOT)) {
@@ -27,7 +30,6 @@ internal fun canonicalUiTag(tag: String): String = when (tag.lowercase(Locale.RO
     else -> tag
 }
 
-/** Resolves the UI language independently of the country/content/lyrics preferences. */
 internal fun resolveUiLocale(selection: String?, system: Locale): Locale {
     val selected = selection
         ?.takeUnless { it.isBlank() || it == SYSTEM_DEFAULT }
@@ -37,12 +39,10 @@ internal fun resolveUiLocale(selection: String?, system: Locale): Locale {
     return selected ?: system.takeIf { it.language.isNotBlank() } ?: Locale.ENGLISH
 }
 
-/** Put English before any other device language when a string is missing. */
 internal fun uiLocaleFallbacks(locale: Locale): List<Locale> =
     if (locale == Locale.ENGLISH) listOf(Locale.ENGLISH) else listOf(locale, Locale.ENGLISH)
 
 object AppLanguage {
-    /** The device language, not the app's override. */
     fun systemLocale(context: Context): Locale {
         val locales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.getSystemService(LocaleManager::class.java).systemLocales
@@ -52,17 +52,20 @@ object AppLanguage {
         return locales[0] ?: Locale.ENGLISH
     }
 
-    /** SYSTEM_DEFAULT is distinct from explicitly choosing English. */
     fun selection(context: Context): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val locales = context.getSystemService(LocaleManager::class.java).applicationLocales
             return if (locales.isEmpty) SYSTEM_DEFAULT else canonicalUiTag(locales[0]?.toLanguageTag() ?: SYSTEM_DEFAULT)
         }
-        // Read the store itself, not the asynchronous UI cache: Activity recreation may follow
-        // immediately after a completed edit, before the cache's collector has caught up.
-        return runBlocking(Dispatchers.IO) {
-            canonicalUiTag(context.applicationContext.dataStore.data.first()[AppLanguageKey] ?: SYSTEM_DEFAULT)
+        // read plain shared preferences mirror so cold start never blocks on encrypted datastore keystore ipc
+        val fast = context.applicationContext.getSharedPreferences(FastPrefsName, Context.MODE_PRIVATE)
+        val cached = fast.getString(FastSelectionKey, null)
+        if (cached != null) return canonicalUiTag(cached)
+        val migrated = runBlocking(Dispatchers.IO) {
+            context.applicationContext.dataStore.data.first()[AppLanguageKey] ?: SYSTEM_DEFAULT
         }
+        fast.edit().putString(FastSelectionKey, canonicalUiTag(migrated)).apply()
+        return canonicalUiTag(migrated)
     }
 
     private fun uiLocales(context: Context): LocaleList {
@@ -73,7 +76,6 @@ object AppLanguage {
     private fun configuration(context: Context): Configuration =
         Configuration(context.resources.configuration).apply { setLocales(uiLocales(context)) }
 
-    // before the activity inflates, so compose reads the chosen language; only the language, a full copy pinned the window's size and the app stayed upright after a turn
     fun wrapActivityContext(base: Context): Context =
         base.createConfigurationContext(Configuration().apply { setLocales(uiLocales(base)) })
 
@@ -84,47 +86,40 @@ object AppLanguage {
      */
     fun uiLocale(context: Context): Locale = resolveUiLocale(selection(context), systemLocale(context))
 
-    /**
-     * Migrate a legacy pre-Android-13 choice once, unless the platform already has an override.
-     * Android's per-app setting is then the only authority on 13+, including system Settings.
-     */
+    // skip blocking datastore reads once migration has run so cold start stays off keystore decryption
     fun initialize(application: Application) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val prefs = runBlocking(Dispatchers.IO) { application.dataStore.data.first() }
-            if (prefs[migratedToPlatformKey] != true) {
-                val previous = prefs[AppLanguageKey]
-                // Mark first, so a platform-triggered recreation cannot repeat migration.
-                runBlocking(Dispatchers.IO) {
-                    application.dataStore.edit { it[migratedToPlatformKey] = true }
+            val fast = application.getSharedPreferences(FastPrefsName, Context.MODE_PRIVATE)
+            if (!fast.getBoolean(FastMigratedKey, false)) {
+                val prefs = runBlocking(Dispatchers.IO) { application.dataStore.data.first() }
+                if (prefs[migratedToPlatformKey] != true) {
+                    val previous = prefs[AppLanguageKey]
+                    runBlocking(Dispatchers.IO) {
+                        application.dataStore.edit { it[migratedToPlatformKey] = true }
+                    }
+                    val manager = application.getSystemService(LocaleManager::class.java)
+                    if (manager.applicationLocales.isEmpty && !previous.isNullOrBlank() && previous != SYSTEM_DEFAULT) {
+                        manager.applicationLocales = LocaleList.forLanguageTags(canonicalUiTag(previous))
+                    }
                 }
-                val manager = application.getSystemService(LocaleManager::class.java)
-                if (manager.applicationLocales.isEmpty && !previous.isNullOrBlank() && previous != SYSTEM_DEFAULT) {
-                    manager.applicationLocales = LocaleList.forLanguageTags(canonicalUiTag(previous))
-                }
+                fast.edit().putBoolean(FastMigratedKey, true).apply()
             }
         }
         refreshApplicationResources(application)
     }
 
-    /** Keep application-context UI, such as notifications, consistent on older Android too. */
     @Suppress("DEPRECATION")
     fun refreshApplicationResources(context: Context) {
         val app = context.applicationContext
         app.resources.updateConfiguration(configuration(app), app.resources.displayMetrics)
     }
 
-    /** Persist before recreating, so the first frame and a process restart use the same choice. */
     suspend fun select(activity: Activity, tag: String) {
         val canonicalTag = canonicalUiTag(tag)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val locales = if (canonicalTag == SYSTEM_DEFAULT) LocaleList.getEmptyLocaleList()
                 else LocaleList.forLanguageTags(canonicalTag)
             activity.getSystemService(LocaleManager::class.java).applicationLocales = locales
-            // Android normally recreates the Activity for a locale change. It can skip
-            // that when a legacy locale was migrated during cold start, or when the
-            // selected locale resolves to the same language as the device. If the old
-            // Activity is still alive after the platform has had time to act, recreate
-            // it so both the wrapped resources and the picker reflect the new choice.
             activity.window.decorView.postDelayed({
                 if (!activity.isFinishing && !activity.isDestroyed && !activity.isChangingConfigurations) {
                     refreshApplicationResources(activity.applicationContext)
@@ -132,6 +127,11 @@ object AppLanguage {
                 }
             }, 1_000L)
         } else {
+            activity.applicationContext
+                .getSharedPreferences(FastPrefsName, Context.MODE_PRIVATE)
+                .edit()
+                .putString(FastSelectionKey, canonicalTag)
+                .apply()
             activity.applicationContext.dataStore.edit { it[AppLanguageKey] = canonicalTag }
             refreshApplicationResources(activity.applicationContext)
             activity.recreate()

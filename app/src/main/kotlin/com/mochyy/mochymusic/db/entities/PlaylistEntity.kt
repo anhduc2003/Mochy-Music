@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import com.music.innertube.YouTube
+import com.mochyy.mochymusic.backend.CatalogBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,13 +31,21 @@ data class PlaylistEntity(
     val isLocal: Boolean = false,
     @ColumnInfo(name = "isAutoSync", defaultValue = false.toString())
     val isAutoSync: Boolean = false,
-    /** Free text the owner wrote about the playlist. Local only - never sent to YouTube. */
+    /** Free text the owner wrote about the playlist. Local only - never sent to CatalogBackend. */
     val description: String? = null,
     /** Whether Mix It custom transitions are active for this playlist. */
     @ColumnInfo(name = "mixItEnabled", defaultValue = "0")
     val mixItEnabled: Boolean = false,
     /** What unconfigured pairs use when Mix It is on: null follows the app transition setting. */
     val mixItFallback: String? = null,
+    /** the shared copy's id on mochy's server; null for a playlist that only lives on this phone */
+    val remoteId: String? = null,
+    /** the shared copy's version this phone has caught up to */
+    val remoteVersion: Int? = null,
+    /** owner, editor, or follower for a read-only copy of someone else's */
+    val remoteRole: String? = null,
+    /** who's in the shared playlist, as the server's json, for the avatars at the top */
+    val remoteMembers: String? = null,
 ) {
     companion object {
         const val LIKED_PLAYLIST_ID = "LP_LIKED"
@@ -61,7 +69,7 @@ data class PlaylistEntity(
     fun toggleLike() = localToggleLike().also {
         CoroutineScope(Dispatchers.IO).launch {
             if (browseId != null)
-                YouTube.likePlaylist(browseId, bookmarkedAt == null)
+                CatalogBackend.likePlaylist(browseId, bookmarkedAt == null)
         }
     }
 }

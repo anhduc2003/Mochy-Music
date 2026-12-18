@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.Window
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,10 +99,7 @@ private val HandleWakeSpec = tween<Float>(durationMillis = 220, easing = FastOut
 private val HandleFadeSpec = tween<Float>(durationMillis = 900, easing = FastOutSlowInEasing)
 private val HandleBendSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 420f)
 
-/**
- * The handle's brightness: up while the player is touched, faint once it's been left alone for
- * [HandleIdleDelayMs]. Fed by the sheet's touches ([onTouchActivity]).
- */
+// the handle's brightness, up while the player is touched and faint once left alone for a while, fed by the sheet's touches
 @Stable
 class PlayerHandleState internal constructor(private val scope: CoroutineScope) {
     internal val alpha = Animatable(HandleActiveAlpha)
@@ -138,15 +137,7 @@ fun rememberPlayerHandleState(): PlayerHandleState {
     return remember(scope) { PlayerHandleState(scope) }
 }
 
-/**
- * The open player's handle, at the top of every style: a bar that says the player is a sheet to
- * pull down. 60% while the player is touched, 15% once it's been left alone, black or white -
- * whichever reads over what's behind it. A tap on it closes the player; pressed, and while the
- * player closes, it bends into a chevron pointing down.
- *
- * Every per-frame value (the bend, the brightness, the colour's fade) is read while drawing, so
- * none of it recomposes anything.
- */
+// the open player's handle at the top of every style, a bar that says the player is a sheet to pull down, bright while touched and faint when left alone, black or white whichever reads over what's behind, a tap closes the player and pressed or while closing it bends into a chevron, every per frame value is read while drawing so nothing recomposes
 @Composable
 fun PlayerHandle(
     state: PlayerHandleState,
@@ -160,8 +151,7 @@ fun PlayerHandle(
     val bend = remember { Animatable(0f) }
     var pressed by remember { mutableStateOf(false) }
 
-    // A chevron while pressed and while the player is closing; flat again once it's down, so the
-    // next open starts from the bar.
+    // a chevron while pressed and while the player is closing, flat again once it's down so the next open starts from the bar
     LaunchedEffect(sheet) {
         snapshotFlow { pressed || (!sheet.isExpandedOrExpanding && sheet.progress > 0f) }
             .collectLatest { chevron -> bend.animateTo(if (chevron) 1f else 0f, HandleBendSpring) }
@@ -193,13 +183,7 @@ fun PlayerHandle(
             .pointerInput(sheet) {
                 awaitEachGesture {
                     awaitFirstDown()
-                    // Only on the open player: collapsed, this spot is inside the mini player,
-                    // whose tap opens it. The down isn't consumed, so a drag from here still
-                    // reaches the sheet and closes it.
-                    // Gated on how open the sheet looks, not on where it was last sent: a player
-                    // that shows open while its anchor says otherwise (a cut-short animation) has
-                    // to stay closable from here - the handle is the one way out that's always
-                    // on screen (#109).
+                    // only on the open plyer since collapsed this spot is inside the mini player whose tap opens it, the down isn't consumed so a drag still reaches the sheet, gated on how open the sheet looks not where it was last sent so a cut short animation stays closable from here
                     if (!currentEnabled() || sheet.progress < HandleTapMinProgress) {
                         return@awaitEachGesture
                     }
@@ -233,51 +217,63 @@ fun PlayerHandle(
     )
 }
 
-/**
- * Whether what's behind the handle is light, so the handle should be black. Read off the window
- * itself - the one way that holds for every style, cover, canvas and page - from a small strip just
- * under the bar, while the player sits open, every [HandleSampleIntervalMs]. The copy is a few dozen
- * pixels, made on the render thread.
- */
+// shared background handler thread for pixelcopy callbacks so luminance probes stay off the main looper
+private object HandleCopyThread {
+    private val thread = HandlerThread("MochyHandleProbe").apply {
+        isDaemon = true
+        start()
+    }
+    val handler: Handler = Handler(thread.looper)
+}
+
+private const val HandleSlowPollMs = 6000L
+
+// samples the strip behind the handle when the player opens or changes song so renderthread avoids stalling every second
 @Composable
 private fun rememberOnLightBehind(sheet: BottomSheetState, targetBounds: FloatArray): State<Boolean> {
     val onLight = remember { mutableStateOf(false) }
     val view = LocalView.current
     val density = LocalDensity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(view, sheet, density) {
+    val playerConnection = com.mochyy.mochymusic.LocalPlayerConnection.current
+    val mediaId = playerConnection?.mediaMetadata?.collectAsState()?.value?.id
+    LaunchedEffect(view, sheet, density, mediaId) {
         val window = view.context.findActivity()?.window ?: return@LaunchedEffect
         val bitmap = Bitmap.createBitmap(SampleBitmapWidth, SampleBitmapHeight, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(SampleBitmapWidth * SampleBitmapHeight)
-        val handler = Handler(Looper.getMainLooper())
+        val handler = HandleCopyThread.handler
         val halfBar = with(density) { HandleLength.toPx() } / 2f
         val below = with(density) { SampleBelowCentre.toPx() }
         val height = with(density) { SampleHeight.toPx() }
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { sheet.isExpanded }.collectLatest { open ->
-                if (!open) return@collectLatest
-                while (true) {
-                    val cx = (targetBounds[0] + targetBounds[2]) / 2f
-                    val cy = (targetBounds[1] + targetBounds[3]) / 2f
-                    val rect = android.graphics.Rect(
-                        (cx - halfBar).toInt(),
-                        (cy + below).toInt(),
-                        (cx + halfBar).toInt(),
-                        (cy + below + height).toInt(),
-                    )
-                    if (rect.width() > 0 && rect.height() > 0 && copyWindow(window, rect, bitmap, handler)) {
-                        bitmap.getPixels(pixels, 0, SampleBitmapWidth, 0, 0, SampleBitmapWidth, SampleBitmapHeight)
-                        var sum = 0f
-                        for (c in pixels) {
-                            sum += 0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+        try {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                snapshotFlow { sheet.isExpanded }.collectLatest { open ->
+                    if (!open) return@collectLatest
+                    delay(280L)
+                    while (true) {
+                        val cx = (targetBounds[0] + targetBounds[2]) / 2f
+                        val cy = (targetBounds[1] + targetBounds[3]) / 2f
+                        val rect = android.graphics.Rect(
+                            (cx - halfBar).toInt(),
+                            (cy + below).toInt(),
+                            (cx + halfBar).toInt(),
+                            (cy + below + height).toInt(),
+                        )
+                        if (rect.width() > 0 && rect.height() > 0 && copyWindow(window, rect, bitmap, handler)) {
+                            bitmap.getPixels(pixels, 0, SampleBitmapWidth, 0, 0, SampleBitmapWidth, SampleBitmapHeight)
+                            var sum = 0f
+                            for (c in pixels) {
+                                sum += 0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+                            }
+                            val luminance = sum / (pixels.size * 255f)
+                            onLight.value = if (onLight.value) luminance > 0.52f else luminance > 0.66f
                         }
-                        val luminance = sum / (pixels.size * 255f)
-                        // Apart, so a backdrop sitting near the line doesn't flip it back and forth.
-                        onLight.value = if (onLight.value) luminance > 0.52f else luminance > 0.66f
+                        delay(HandleSlowPollMs)
                     }
-                    delay(HandleSampleIntervalMs)
                 }
             }
+        } finally {
+            bitmap.recycle()
         }
     }
     return onLight

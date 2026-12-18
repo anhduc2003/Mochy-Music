@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.lerp
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.extensions.toggleRepeatMode
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -40,7 +39,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +48,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.media3.common.Player
 import com.mochyy.mochymusic.ui.screens.Screens
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.utils.stableSystemBars
 
 // where the mini player's pill sits across the screen, and whether the wide bar's one glass already lies under it
@@ -114,8 +113,8 @@ class WideBar(
     val pillWidth: Dp get() = miniWidth + tabsWidth + extrasWidth
 
     val miniFrame = MiniPillFrame(
-        start = pillStart,
-        end = screenWidth - pillStart - miniWidth,
+        start = pillStart.coerceAtLeast(0.dp),
+        end = (screenWidth - pillStart - miniWidth).coerceAtLeast(0.dp),
         merged = true,
         withPrevious = true,
         height = height,
@@ -132,19 +131,22 @@ fun rememberWideBar(screenWidth: Dp, screenHeight: Dp, tabCount: Int): WideBar {
     val safeEnd = with(density) { sides.getRight(density, direction).toDp() }
     return remember(screenWidth, screenHeight, tabCount, safeStart, safeEnd) {
         val scale = (screenHeight / WideBarFullHeightFrom).coerceIn(WideBarMinScale, 1f)
-        val room = screenWidth - safeStart - safeEnd
+        val room = (screenWidth - safeStart - safeEnd).coerceAtLeast(0.dp)
         val tabsWidth = WideTabWidth * scale * tabCount + NavRowPadding * 2
         val extrasWidth = WideExtraWidth * scale * WideExtraCount + NavRowPadding
+        val maxFitMini = (room - tabsWidth - extrasWidth).coerceAtLeast(0.dp)
         val miniWidth = WideMiniWidth
-            .coerceAtMost(room - WideBarMargin * 2 - tabsWidth - extrasWidth)
-            .coerceAtLeast(WideMiniMinWidth)
+            .coerceAtMost((room - WideBarMargin * 2 - tabsWidth - extrasWidth).coerceAtLeast(0.dp))
+            .coerceAtLeast(minOf(WideMiniMinWidth, maxFitMini))
+        val pillStart = (safeStart + (room - miniWidth - tabsWidth - extrasWidth) / 2).coerceAtLeast(0.dp)
+        val tabsAloneStart = (safeStart + (room - tabsWidth) / 2).coerceAtLeast(0.dp)
         WideBar(
-            pillStart = safeStart + (room - miniWidth - tabsWidth - extrasWidth) / 2,
+            pillStart = pillStart,
             miniWidth = miniWidth,
             tabsWidth = tabsWidth,
             extrasWidth = extrasWidth,
             screenWidth = screenWidth,
-            tabsAloneStart = safeStart + (room - tabsWidth) / 2,
+            tabsAloneStart = tabsAloneStart,
             height = NavBarHeight * scale,
             pillGap = WideBarPillGap * scale,
         )
@@ -158,6 +160,7 @@ fun WideBarBackground(
     withPlayer: () -> Float,
     pureBlack: Boolean,
     modifier: Modifier = Modifier,
+    obscured: () -> Boolean = { false },
 ) {
     val glassState = LocalGlassState.current ?: remember { GlassState() }
     val accentWash = rememberChromeAccentWash()
@@ -169,8 +172,8 @@ fun WideBarBackground(
                 .offset { IntOffset(lerp(bar.tabsAloneStart, bar.pillStart, withPlayer()).roundToPx(), bar.pillGap.roundToPx()) }
                 // the width is read while laying out, so the shrink onto the tabs never recomposes the bar
                 .layout { measurable, _ ->
-                    val width = lerp(bar.tabsWidth, bar.pillWidth, withPlayer()).roundToPx()
-                    val height = bar.height.roundToPx()
+                    val width = lerp(bar.tabsWidth, bar.pillWidth, withPlayer()).roundToPx().coerceAtLeast(0)
+                    val height = bar.height.roundToPx().coerceAtLeast(0)
                     val placeable = measurable.measure(Constraints.fixed(width, height))
                     layout(width, height) { placeable.place(0, 0) }
                 }
@@ -187,6 +190,7 @@ fun WideBarBackground(
                 accentWash = accentWash,
                 modifier = Modifier.fillMaxSize(),
                 surface = ChromeSurface.WideBar,
+                obscured = obscured,
             )
         }
     }
@@ -261,13 +265,13 @@ fun WideBarExtras(
                 icon = R.drawable.shuffle,
                 on = shuffle,
                 label = stringResource(R.string.shuffle),
-                onClick = { connection.player.shuffleModeEnabled = !connection.player.shuffleModeEnabled },
+                onClick = connection::toggleShuffle,
             )
             WideBarToggle(
                 icon = if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat,
                 on = repeatMode != Player.REPEAT_MODE_OFF,
                 label = stringResource(R.string.repeat),
-                onClick = { connection.player.toggleRepeatMode() },
+                onClick = connection::toggleRepeat,
             )
         }
     }
@@ -276,6 +280,7 @@ fun WideBarExtras(
 // one of the pill's player toggles: bright with a dot under it while on, dim while off
 @Composable
 private fun RowScope.WideBarToggle(icon: Int, on: Boolean, label: String, onClick: () -> Unit) {
+    val haptics = LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "wideBarToggle")
     Box(
@@ -283,7 +288,10 @@ private fun RowScope.WideBarToggle(icon: Int, on: Boolean, label: String, onClic
             .weight(1f)
             .fillMaxHeight()
             .pressBounce(interaction, pressedScale = 0.85f)
-            .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = RemoteFocus) {
+                haptics.play(if (on) HapticCue.TOGGLE_OFF else HapticCue.TOGGLE_ON)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(

@@ -1,4 +1,4 @@
-// the looks that are on right now: every player they bring as a style to pick, the app's font, the glass, the nav bar and the mini player from the highest one that brings them, and the pages that take mochy's over
+// the looks that are on right now: every player they bring as a style to pick, the app's font, the glass, the nav bar, the mini player and the theme from the highest one that brings them, and the pages that take mochy's over
 
 package com.mochyy.mochymusic.modules.skin
 
@@ -18,6 +18,7 @@ import com.mochyy.mochymusic.ui.component.AgslTranspiler
 import com.mochyy.mochymusic.ui.component.GlFallbackEngine
 import com.mochyy.mochymusic.ui.component.createAgslShader
 import com.mochyy.mochymusic.ui.theme.LookFont
+import com.mochyy.mochymusic.ui.theme.LookShapes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ class ActiveGlass(
     val drawsPill: Boolean = false,
     val isNative: Boolean = true,
     val fallback: SkinGlassFallback? = null,
+    val shaderSource: String? = null,
 )
 
 /** one of the player's shaders, compiled as RuntimeShader on 13+ or transpiled glsl on 7-12, with its declared uniforms */
@@ -101,12 +103,47 @@ data class ActiveMenuStyle(val skin: ModuleSkin, val style: SkinMenuStyle, val v
 @Immutable
 data class ActiveModuleSheets(val skin: ModuleSkin, val values: Map<String, String>)
 
+/** the highest look's theme with its module's settings, and the theme's shaders once they compiled (android 13+) */
+@Immutable
+data class ActiveTheme(
+    val skin: ModuleSkin,
+    val theme: SkinTheme,
+    val values: Map<String, String>,
+    val cover: SkinProgram?,
+    val coverUniforms: Map<String, Float>,
+    val screen: SkinProgram?,
+    val screenUniforms: Map<String, Float>,
+    val startupShader: SkinProgram?,
+) {
+    val square: Boolean get() = theme.corners == ThemeCorners.Square
+    val flickerPress: Boolean get() = theme.press == ThemePress.Flicker && theme.pressWhen?.holdsFor(values) != false
+    val flickerMotion: Boolean get() = (theme.motion == ThemeMotion.Flicker || theme.motion == ThemeMotion.Glitch) && theme.motionWhen?.holdsFor(values) != false
+    val glitchMotion: Boolean get() = theme.motion == ThemeMotion.Glitch && theme.motionWhen?.holdsFor(values) != false
+    val motionFps: Int get() = theme.motionFps
+    val hideTopBar: Boolean get() = theme.topBar == ThemeTopBar.Hidden && theme.topBarWhen?.holdsFor(values) != false
+    val noBlur: Boolean get() = !theme.blur && theme.blurWhen?.holdsFor(values) != false
+    val noCoverTint: Boolean get() = !theme.coverTint
+    val terminalLyrics: Boolean get() = theme.lyrics == ThemeLyrics.Terminal && theme.lyricsWhen?.holdsFor(values) != false
+    val treeQueue: Boolean get() = theme.queue == ThemeQueue.Tree && theme.queueWhen?.holdsFor(values) != false
+    val detailLayout: ThemeDetailLayout get() = if (theme.detailLayoutWhen?.holdsFor(values) != false) theme.detailLayout else ThemeDetailLayout.Mochy
+    val outlinedDropdown: Boolean get() = (theme.dropdown == ThemeDropdown.Outlined && theme.dropdownWhen?.holdsFor(values) != false) || theme.outline.value > 0f
+    val startup: ThemeStartup? get() = theme.startup?.takeIf { it.condition?.holdsFor(values) != false }
+
+    /** one of the theme's colours as the module's settings have it now, null for one it leaves to mochy */
+    fun color(pick: ThemeColors.() -> SkinColor?): androidx.compose.ui.graphics.Color? = when (val c = theme.colors.pick()) {
+        is SkinColor.Fixed -> c.color
+        is SkinColor.Setting -> parseHexColor(values[c.key]) ?: (c.fallback as? SkinColor.Fixed)?.color
+        else -> null
+    }
+}
+
 /** a skin and its module's settings right now */
 internal data class LookValues(val skin: ModuleSkin, val values: Map<String, String>)
 
 /** which look each part comes from: every look with players, the app's font, the glass, the nav bar, floating lyrics, sheet style, app background, menu style and every module with a takeover page */
 internal data class SkinParts(
     val players: List<LookValues> = emptyList(),
+    val lockScreens: List<LookValues> = emptyList(),
     val font: ModuleSkin? = null,
     val glassSkin: ModuleSkin? = null,
     val glass: SkinGlass? = null,
@@ -118,6 +155,7 @@ internal data class SkinParts(
     val appBackground: LookValues? = null,
     val menuStyle: LookValues? = null,
     val sheets: List<LookValues> = emptyList(),
+    val theme: LookValues? = null,
 )
 
 object ActiveSkin {
@@ -125,17 +163,31 @@ object ActiveSkin {
     var styles: List<ModuleStyle> by mutableStateOf(emptyList())
         private set
 
+    /** every module lock screen player and sub-style there is to pick, the highest look's first */
+    var lockStyles: List<ModuleStyle> by mutableStateOf(emptyList())
+        private set
+
     // the pick as kept: a style's key, or "module/" for that module's first player
     private var picked: String by mutableStateOf("")
+    private var pickedLock: String by mutableStateOf("")
 
     /** where a new pick is kept, set by the registry so it survives a restart */
     internal var onPick: ((String) -> Unit)? = null
+    internal var onPickLock: ((String) -> Unit)? = null
 
     /** the style the module player draws: the one picked, else the highest look's first */
     val style: ModuleStyle?
         get() {
             val all = styles
             val pick = picked
+            return all.firstOrNull { it.key == pick } ?: all.firstOrNull { pick.isNotEmpty() && it.key.startsWith(pick) } ?: all.firstOrNull()
+        }
+
+    /** the style the module lock screen player draws: the one picked, else the highest look's first */
+    val lockStyle: ModuleStyle?
+        get() {
+            val all = lockStyles
+            val pick = pickedLock
             return all.firstOrNull { it.key == pick } ?: all.firstOrNull { pick.isNotEmpty() && it.key.startsWith(pick) } ?: all.firstOrNull()
         }
 
@@ -177,6 +229,14 @@ object ActiveSkin {
     var menuStyle: ActiveMenuStyle? by mutableStateOf(null)
         private set
 
+    /** the highest look's theme over the rest of the app, null to keep mochy's */
+    var theme: ActiveTheme? by mutableStateOf(null)
+        private set
+
+    /** the looks have been read once since the app started, so a null [theme] now means there really is none */
+    var ready: Boolean by mutableStateOf(false)
+        private set
+
     /** every switched-on module's own sheets, by module id */
     var moduleSheets: Map<String, ActiveModuleSheets> by mutableStateOf(emptyMap())
         private set
@@ -208,9 +268,20 @@ object ActiveSkin {
         onPick?.invoke(key)
     }
 
+    /** picks a lock screen module style by key (or "module/" for its first one) and keeps it */
+    fun pickLock(key: String) {
+        if (key == pickedLock) return
+        pickedLock = key
+        onPickLock?.invoke(key)
+    }
+
     /** the pick saved last time, before the first publish */
     internal fun restorePick(key: String) {
         picked = key
+    }
+
+    internal fun restoreLockPick(key: String) {
+        pickedLock = key
     }
 
     @Volatile
@@ -221,6 +292,7 @@ object ActiveSkin {
     private var shaderKey: String? = null
     private var shaderDrawsPill = false
     private var shader: Any? = null
+    private var shaderSource: String? = null
     // bounded access-ordered cache so disabled/uninstalled module shaders don't accumulate forever
     private val programs = LinkedHashMap<String, SkinProgram>(32, 0.75f, true)
     private const val MaxCachedPrograms = 24
@@ -230,11 +302,12 @@ object ActiveSkin {
         if (parts == requested) return
         requested = parts
         val glassSkin = parts.glassSkin
-        val shaded = (parts.players.map { it.skin } + parts.sheets.map { it.skin } + listOfNotNull(parts.bar?.skin, parts.mini?.skin, parts.appBackground?.skin)).distinct()
+        val allPlayerSkins = (parts.players + parts.lockScreens).map { it.skin }
+        val shaded = (allPlayerSkins + parts.sheets.map { it.skin } + listOfNotNull(parts.bar?.skin, parts.mini?.skin, parts.appBackground?.skin, parts.theme?.skin)).distinct()
         scope.launch(Dispatchers.IO) {
             val loaded = synchronized(this@ActiveSkin) {
                 // the app's font and each player's own font, each loaded once and kept while its look stays
-                val wanted = (listOfNotNull(parts.font) + parts.players.map { it.skin }.filter { it.font != null }).distinct()
+                val wanted = (listOfNotNull(parts.font) + allPlayerSkins.filter { it.font != null }).distinct()
                 fonts = wanted.associateWith { skin -> if (skin in fonts) fonts[skin] else skin.font?.let { fontFamily(skin, it) } }
                 val compiled = if (glassSkin != null && parts.glass != null) compile(glassSkin, parts.glass) else Compiled(null, null)
                 val problems = mutableMapOf<String, String>()
@@ -244,15 +317,18 @@ object ActiveSkin {
                     val evictKey = programs.keys.firstOrNull { it !in activeKeys } ?: break
                     programs.remove(evictKey)
                 }
-                val playerFonts = parts.players.mapNotNull { (skin, _) -> fonts[skin]?.let { skin.moduleId to it } }.toMap()
+                val playerFonts = (parts.players + parts.lockScreens).mapNotNull { (skin, _) -> fonts[skin]?.let { skin.moduleId to it } }.toMap()
                 Loaded(parts.font?.let { fonts[it] }, playerFonts, compiled, loadedPrograms, problems)
             }
             withContext(Dispatchers.Main) {
                 if (requested != parts) return@withContext
-                val nextStyles = stylesOf(parts.players)
+                val nextStyles = stylesOf(parts.players) { it.players }
                 // the same styles again change nothing, so the picker and the player don't rebuild; a reloaded module is a new skin and counts
                 val same = nextStyles.size == styles.size && nextStyles.zip(styles).all { (a, b) -> a.key == b.key && a.values == b.values && a.skin === b.skin && a.player == b.player }
                 if (!same) styles = nextStyles
+                val nextLockStyles = stylesOf(parts.lockScreens) { it.lockScreens }
+                val sameLocks = nextLockStyles.size == lockStyles.size && nextLockStyles.zip(lockStyles).all { (a, b) -> a.key == b.key && a.values == b.values && a.skin === b.skin && a.player == b.player }
+                if (!sameLocks) lockStyles = nextLockStyles
                 LookFont.family = loaded.appFonts
                 if (playerFonts != loaded.playerFonts) playerFonts = loaded.playerFonts
                 glass = if (glassSkin != null && parts.glass != null && (loaded.compiled.shader != null || parts.glass.fallback != null)) {
@@ -267,6 +343,7 @@ object ActiveSkin {
                         drawsPill = loaded.compiled.drawsPill,
                         isNative = loaded.compiled.isNative,
                         fallback = parts.glass.fallback,
+                        shaderSource = loaded.compiled.source,
                     )
                 } else null
                 glassProblem = loaded.compiled.problem?.let { glassSkin?.moduleId.orEmpty() to it }
@@ -289,15 +366,37 @@ object ActiveSkin {
                 if (nextMenuStyle != menuStyle) menuStyle = nextMenuStyle
                 val nextSheets = parts.sheets.associate { (skin, values) -> skin.moduleId to ActiveModuleSheets(skin, values) }
                 if (nextSheets != moduleSheets) moduleSheets = nextSheets
+                val nextTheme = parts.theme?.let { (skin, values) -> skin.theme?.let { themeOf(skin, it, values, loaded.programs) } }
+                if (nextTheme != theme) theme = nextTheme
+                LookShapes.square = nextTheme?.square == true
                 val nextTakeovers = takeoversOf(parts.pages)
                 if (nextTakeovers != takeovers) takeovers = nextTakeovers
+                ready = true
             }
         }
     }
 
+    // the theme with the shaders its settings pick, the first of each list whose condition holds; a shader that didn't compile leaves that part as mochy's
+    private fun themeOf(skin: ModuleSkin, theme: SkinTheme, values: Map<String, String>, programs: Map<String, SkinProgram>): ActiveTheme {
+        fun pick(list: List<ThemeShader>) = list.firstOrNull { it.condition?.holdsFor(values) != false }
+        fun program(source: SkinShaderSource?) = source?.let { programs["${skin.moduleId}/${it.file}"] }?.takeIf { it.isNative }
+        val cover = pick(theme.cover)
+        val screen = pick(theme.screen)
+        return ActiveTheme(
+            skin = skin,
+            theme = theme,
+            values = values,
+            cover = program(cover?.program),
+            coverUniforms = cover?.uniforms(values).orEmpty(),
+            screen = program(screen?.program),
+            screenUniforms = screen?.uniforms(values).orEmpty(),
+            startupShader = program(theme.startup?.shader),
+        )
+    }
+
     // each player as a style, its sub-styles after it, in the looks' order
-    private fun stylesOf(players: List<LookValues>): List<ModuleStyle> = players.flatMap { (skin, values) ->
-        skin.players.flatMap { player ->
+    private fun stylesOf(players: List<LookValues>, list: (ModuleSkin) -> List<SkinPlayer>): List<ModuleStyle> = players.flatMap { (skin, values) ->
+        list(skin).flatMap { player ->
             listOf(ModuleStyle("${skin.moduleId}/${player.id}", skin, player, player.name, null, values)) +
                 player.variants.map { variant ->
                     ModuleStyle("${skin.moduleId}/${player.id}/${variant.id}", skin, variant.player, player.name, variant.name, values + variant.values)
@@ -366,7 +465,7 @@ object ActiveSkin {
         }.toMap()
     }
 
-    private class Compiled(val shader: Any?, val problem: String?, val drawsPill: Boolean = false, val isNative: Boolean = true)
+    private class Compiled(val shader: Any?, val problem: String?, val drawsPill: Boolean = false, val isNative: Boolean = true, val source: String? = null)
 
     // the shader's text, compiled once per file; android 13+ uses native RuntimeShader and 10-12 transpiles to gles 3.0
     private fun compile(skin: ModuleSkin, look: SkinGlass): Compiled {
@@ -376,7 +475,7 @@ object ActiveSkin {
         val file = skin.fontFile(look.shader)?.takeIf { it.isFile } ?: return Compiled(null, "its shader file ${look.shader} isn't in the module", isNative = native)
         if (file.length() > MaxShaderBytes) return Compiled(null, "its shader is bigger than ${MaxShaderBytes / 1024} KB", isNative = native)
         val key = "${if (native) "agsl" else "gles"}:${file.path}:${file.lastModified()}:${file.length()}"
-        if (key == shaderKey && shader != null) return Compiled(shader, null, shaderDrawsPill, isNative = native)
+        if (key == shaderKey && shader != null) return Compiled(shader, null, shaderDrawsPill, isNative = native, source = shaderSource)
         return try {
             val source = file.readText()
             ShaderSecurityGuard.validate(source)?.let { rejected ->
@@ -388,9 +487,10 @@ object ActiveSkin {
                 val made = createAgslShader(source)
                 shaderKey = key
                 shader = made
+                shaderSource = source
                 // a glass that takes the lit tab's place draws it itself, and mochy leaves its own highlight out
                 shaderDrawsPill = DeclaredUniform.findAll(source).any { it.groupValues[1] == "pill" }
-                Compiled(made, null, shaderDrawsPill, isNative = true)
+                Compiled(made, null, shaderDrawsPill, isNative = true, source = source)
             } else {
                 val transpiled = AgslTranspiler.transpile(source) ?: return Compiled(null, "shader has no main(float2) entry point", isNative = false)
                 GlFallbackEngine.compileBlocking(transpiled.glsl)?.let { err ->
@@ -400,6 +500,7 @@ object ActiveSkin {
                 }
                 shaderKey = key
                 shader = transpiled
+                shaderSource = null
                 shaderDrawsPill = "pill" in transpiled.declaredUniforms
                 Compiled(transpiled, null, shaderDrawsPill, isNative = false)
             }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +55,7 @@ import com.mochyy.mochymusic.discord.PresenceKind
 import com.mochyy.mochymusic.discord.PresenceSettings
 import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
 import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationPageSubtitle
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.viewmodels.DiscordViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,9 +79,11 @@ fun DiscordScreen(
     val login by viewModel.login.collectAsState()
     val connection by viewModel.connection.collectAsState()
     val playing by viewModel.nowPlaying.collectAsState()
-    // nothing playing: show a made-up song so the preview still means something
+    val larp = com.mochyy.mochymusic.ui.player.rememberLarpMode()
+    val larpQuality = larp?.let { com.mochyy.mochymusic.ui.player.larpQualityText(it) }
+    // nothing playing: show a made-up song so the preview still means something (reflecting Larp mode when on)
     val sample = remember { NowPlaying.sample(System.currentTimeMillis()) }
-    val track = playing ?: sample
+    val track = playing ?: if (larpQuality != null) sample.copy(quality = larpQuality) else sample
 
     LaunchedEffect(signedIn) {
         if (signedIn) viewModel.refreshProfile()

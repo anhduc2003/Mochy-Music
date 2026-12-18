@@ -1,8 +1,4 @@
-// LocalAudioImport.kt
-//
-// Turning one audio file into a song in the library: tags, artwork, artist, album, lyrics and format row.
-// Used by the local import (files picked or found on the phone, see LocalImportService) and by
-// audio files shared into Mochy from other apps.
+// turning one audio file into a song in the library with tags, artwork, artist, album, lyrics and format row, used by the local import for files picked or found on the phone and by audio files shared into mochy from other apps
 
 package com.mochyy.mochymusic.importer
 
@@ -54,12 +50,17 @@ suspend fun importLocalAudio(
 
     val isAlac = withContext(Dispatchers.IO) { isMp4(metadata.mimeType) && holdsAlac(context, uri) }
 
+    // dated by when the file landed on the phone, so a batch keeps the phone's order and later files come in as the newest
+    val addedAt = withContext(Dispatchers.IO) { LocalFileDates.addedAt(context, uri) } ?: LocalDateTime.now()
+
     val songId = "LOCAL_${UUID.randomUUID()}"
     // the picture inside the file, else the one beside it
     val thumbnailUrl = withContext(Dispatchers.IO) {
         (metadata.embeddedArtwork ?: coverFile?.let { LocalSidecars.readCover(context, it) })
             ?.let { LocalArtwork.save(context, it) }
     }
+    // the folder the file sits in, so the local tab can show it there right away
+    val folder = localFolderOf(context, uri.toString())
     val albumTitle = metadata.album?.trim()?.takeIf { it.isNotEmpty() }
     val albumArtist = metadata.albumArtist?.trim()?.takeIf { it.isNotEmpty() } ?: metadata.artist
 
@@ -73,9 +74,10 @@ suspend fun importLocalAudio(
                     thumbnailUrl = thumbnailUrl,
                     albumName = metadata.album,
                     isLocal = true,
-                    inLibrary = LocalDateTime.now(),
+                    inLibrary = addedAt,
                     localUri = uri.toString(),
                     genre = metadata.genre.orEmpty(),
+                    localFolder = folder,
                 ),
             )
 

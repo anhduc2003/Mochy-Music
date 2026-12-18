@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -40,20 +38,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Boxes the typed code fills in, over a hidden field that takes the keyboard. [masked] shows a dot
- * for each digit, [splitAfter] leaves a wider gap after that many boxes (a passcode reads as 3 + 3).
- */
+// boxes the typed code fills in over a hidden field that takes the keyboard, masked shows a dot for each digit and split after leaves a wider gap after that many boxes so a passcode reads as 3 and 3
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CodeBoxes(
@@ -65,6 +63,7 @@ fun CodeBoxes(
     masked: Boolean = false,
     splitAfter: Int = 0,
     boxColor: Color = Color(0xFF2A2A2E),
+    outlined: Boolean = true,
     enabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
@@ -113,6 +112,7 @@ fun CodeBoxes(
                     active = enabled && focused && index == code.length,
                     masked = masked,
                     color = boxColor,
+                    outlined = outlined,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -123,7 +123,7 @@ fun CodeBoxes(
 private val SplitGap: Dp = 10.dp
 
 @Composable
-private fun CodeBox(digit: Char?, active: Boolean, masked: Boolean, color: Color, modifier: Modifier) {
+private fun CodeBox(digit: Char?, active: Boolean, masked: Boolean, color: Color, outlined: Boolean, modifier: Modifier) {
     val ring by animateFloatAsState(if (active) 1f else 0f, tween(180), label = "codeBoxRing")
     val pop by animateFloatAsState(
         targetValue = if (digit != null) 1f else 0f,
@@ -131,12 +131,13 @@ private fun CodeBox(digit: Char?, active: Boolean, masked: Boolean, color: Color
         label = "codeBoxPop",
     )
     val boxShape = RoundedCornerShape(14.dp)
+    val fill = if (outlined) color else lerp(color, Color.White, 0.09f * ring)
     Box(
         modifier
             .aspectRatio(0.8f)
             .clip(boxShape)
-            .background(color)
-            .border(1.5.dp, Color.White.copy(alpha = 0.06f + 0.68f * ring), boxShape),
+            .background(fill)
+            .then(if (outlined) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.06f + 0.68f * ring), boxShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (digit != null) {

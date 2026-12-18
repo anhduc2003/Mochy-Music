@@ -181,6 +181,9 @@ class StorageViewModel @Inject constructor(
 
     fun exportToFolder(root: File, choice: ExportChoice) = exporter.startToFolder(root, choice)
 
+    /** writes the downloads out into the picked folder, then they play from there on the local tab and their downloads go */
+    fun moveToLocal(tree: android.net.Uri, choice: ExportChoice) = exporter.startMove(tree, choice)
+
     fun clearExport() = exporter.clear()
 
     private fun runBusy(block: suspend () -> Unit) {
@@ -205,7 +208,9 @@ class StorageViewModel @Inject constructor(
 
         val songCache = sizeOf(songCacheDir)
         val downloadedSongs = sizeOf(downloadDir)
-        val cache = songCache + sizeOf(context.cacheDir) + sizeOf(context.codeCacheDir)
+        // covers sit outside the cache folder now, so the cache line still counts them and "clear caches" still matches it
+        val covers = SingletonImageLoader.get(context).diskCache?.size ?: 0L
+        val cache = songCache + covers + sizeOf(context.cacheDir) + sizeOf(context.codeCacheDir)
         val downloads = downloadedSongs
         val db = sizeOf(databases)
         val localCovers = com.mochyy.mochymusic.importer.LocalArtwork.sizeOnDisk(context)

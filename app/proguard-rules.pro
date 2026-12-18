@@ -82,18 +82,6 @@
 -dontwarn org.openjsse.net.ssl.OpenJSSE
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
-## Rules for NewPipeExtractor
--keep class org.schabi.newpipe.extractor.services.youtube.protos.** { *; }
--keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
--keep class org.mozilla.javascript.** { *; }
--keep class org.mozilla.javascript.engine.** { *; }
--dontwarn org.mozilla.javascript.JavaToJSONConverters
--dontwarn org.mozilla.javascript.tools.**
--keep class javax.script.** { *; }
--dontwarn javax.script.**
--keep class jdk.dynalink.** { *; }
--dontwarn jdk.dynalink.**
-
 ## Logging (does not affect Timber)
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
@@ -149,9 +137,15 @@
     native <methods>;
 }
 
-## Modules from a zip
-# a zip module's own code reaches mochy only through these, by their original names
+## Modules from a zip and compiled .mochypck packs
+# a pack's code reaches mochy through the bridge and serializable catalog/pack wire types
 -keep class com.mochyy.mochymusic.module.bridge.shared.** { *; }
+-keep class com.mochyy.mochymusic.module.catalog.** { *; }
+-keep class com.mochyy.mochymusic.module.CatalogSessionConfig { *; }
+-keep class com.mochyy.mochymusic.module.Integration** { *; }
+-keep class com.mochyy.mochymusic.module.ResolvedLinkResult { *; }
+-keep class com.mochyy.mochymusic.importer.ServiceHistoryArchive$** { *; }
+-keep class com.mochyy.mochymusic.pack.** { *; }
 
 ## Ktor client engine (let r8 strip unused ktor openapi, network, and server packages)
 -keep class io.ktor.client.engine.okhttp.** { *; }

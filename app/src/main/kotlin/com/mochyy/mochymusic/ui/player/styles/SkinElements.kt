@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -52,7 +53,6 @@ import com.mochyy.mochymusic.constants.FloatingLyricsKey
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.SpeedDialItem
 import com.mochyy.mochymusic.di.ModulesEntryPoint
-import com.mochyy.mochymusic.extensions.toggleRepeatMode
 import com.mochyy.mochymusic.modules.security.ModuleActionGuard
 import com.mochyy.mochymusic.modules.security.SafeAppSettings
 import com.mochyy.mochymusic.modules.skin.ActionTarget
@@ -217,10 +217,22 @@ internal fun SkinVolume(block: SkinBlock.Volume, context: SkinContext, modifier:
     val interactive = LocalStyleInteractive.current
     val filled = context.color(block.color)
     val rest = context.color(block.track)
-    val thickness = when (block.style) {
+    var dragging by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val thickness by androidx.compose.animation.core.animateDpAsState(
+        targetValue = when (block.style) {
+            ProgressStyle.Line -> 3.dp
+            ProgressStyle.Thick -> 7.dp
+            ProgressStyle.Pill -> 14.dp
+            ProgressStyle.Thin -> if (dragging) 10.dp else 6.dp
+        },
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "skinVolumeThickness",
+    )
+    val baseHeight = when (block.style) {
         ProgressStyle.Line -> 3.dp
         ProgressStyle.Thick -> 7.dp
         ProgressStyle.Pill -> 14.dp
+        ProgressStyle.Thin -> 10.dp
     }
     val muted by remember(volume) { derivedStateOf { volume.shown <= 0f } }
     Row(
@@ -239,7 +251,7 @@ internal fun SkinVolume(block: SkinBlock.Volume, context: SkinContext, modifier:
         Box(
             Modifier
                 .weight(1f)
-                .height(thickness + 20.dp)
+                .height(baseHeight + 20.dp)
                 .then(
                     if (context.preview) Modifier else Modifier
                         .pointerInput(volume) {
@@ -253,9 +265,18 @@ internal fun SkinVolume(block: SkinBlock.Volume, context: SkinContext, modifier:
                         .pointerInput(volume) {
                             whileStyleInteractive(interactive) {
                                 detectHorizontalDragGestures(
-                                    onDragStart = { volume.drag((it.x / size.width).coerceIn(0f, 1f)) },
-                                    onDragEnd = { volume.release() },
-                                    onDragCancel = { volume.release() },
+                                    onDragStart = {
+                                        dragging = true
+                                        volume.drag((it.x / size.width).coerceIn(0f, 1f))
+                                    },
+                                    onDragEnd = {
+                                        dragging = false
+                                        volume.release()
+                                    },
+                                    onDragCancel = {
+                                        dragging = false
+                                        volume.release()
+                                    },
                                 ) { change, _ ->
                                     change.consume()
                                     volume.drag((change.position.x / size.width).coerceIn(0f, 1f))
@@ -323,22 +344,36 @@ internal fun rememberTargetRunner(context: SkinContext): (SkinTarget) -> Unit {
                 }
                 when (target) {
                     is SkinTarget.Control -> runBtn(target.kind)
-                    is SkinTarget.Action -> openModuleTarget(
-                        context = android,
-                        target = target.target,
-                        song = connection?.mediaMetadata?.value,
-                        moduleId = context.skin.moduleId,
-                        openRoute = context.actions.onOpenRoute,
-                        onOpenSheet = openSheet,
-                        onControl = runBtn,
-                        onSetField = { key, value ->
-                            val next = value ?: if (registry.fieldValues(context.skin.moduleId)[key].equals("true", true)) "false" else "true"
-                            registry.setField(context.skin.moduleId, key, next)
-                        },
-                        onSetAppSetting = { key, value ->
-                            scope.launch { applySafeAppSetting(android, key, value) }
-                        },
-                    )
+                    is SkinTarget.Action -> {
+                        // lock screen safeguard: never let a module open links, navigate routes, launch sheets or change app settings while the phone is locked
+                        if (context.lockScreen) {
+                            when (val a = target.target) {
+                                is ActionTarget.Control -> runBtn(a.kind)
+                                is ActionTarget.SetField -> {
+                                    val next = a.value ?: if (registry.fieldValues(context.skin.moduleId)[a.key].equals("true", true)) "false" else "true"
+                                    registry.setField(context.skin.moduleId, a.key, next)
+                                }
+                                else -> Unit
+                            }
+                            return@remember
+                        }
+                        openModuleTarget(
+                            context = android,
+                            target = target.target,
+                            song = connection?.mediaMetadata?.value,
+                            moduleId = context.skin.moduleId,
+                            openRoute = context.actions.onOpenRoute,
+                            onOpenSheet = openSheet,
+                            onControl = runBtn,
+                            onSetField = { key, value ->
+                                val next = value ?: if (registry.fieldValues(context.skin.moduleId)[key].equals("true", true)) "false" else "true"
+                                registry.setField(context.skin.moduleId, key, next)
+                            },
+                            onSetAppSetting = { key, value ->
+                                scope.launch { applySafeAppSetting(android, key, value) }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -383,6 +418,15 @@ internal suspend fun applySafeAppSetting(context: Context, key: String, value: S
     }
 }
 
+private val SafeLockScreenButtons = setOf(
+    ButtonKind.PlayPause, ButtonKind.Play, ButtonKind.Pause,
+    ButtonKind.Previous, ButtonKind.Next, ButtonKind.Like,
+    ButtonKind.Shuffle, ButtonKind.Repeat,
+    ButtonKind.Forward, ButtonKind.Rewind, ButtonKind.Forward30, ButtonKind.Rewind30, ButtonKind.Restart,
+    ButtonKind.VolumeUp, ButtonKind.VolumeDown, ButtonKind.Mute,
+    ButtonKind.Close, ButtonKind.Back, ButtonKind.Unlock,
+)
+
 private fun runControl(
     kind: ButtonKind,
     connection: PlayerConnection?,
@@ -392,6 +436,7 @@ private fun runControl(
     scope: CoroutineScope,
     context: SkinContext,
 ) {
+    if (context.lockScreen && kind !in SafeLockScreenButtons) return
     when (kind) {
         ButtonKind.PlayPause -> connection?.togglePlayPause()
         ButtonKind.Play -> connection?.player?.play()
@@ -399,8 +444,8 @@ private fun runControl(
         ButtonKind.Previous -> connection?.seekToPrevious()
         ButtonKind.Next -> connection?.seekToNext()
         ButtonKind.Like -> connection?.toggleLike()
-        ButtonKind.Shuffle -> connection?.let { it.player.shuffleModeEnabled = !it.player.shuffleModeEnabled }
-        ButtonKind.Repeat -> connection?.player?.toggleRepeatMode()
+        ButtonKind.Shuffle -> connection?.toggleShuffle()
+        ButtonKind.Repeat -> connection?.toggleRepeat()
         ButtonKind.Lyrics -> context.actions.onLyrics?.invoke()
         ButtonKind.Queue -> context.actions.onQueue?.invoke()
         ButtonKind.Forward -> {
@@ -488,6 +533,7 @@ private fun runControl(
         ButtonKind.Search -> context.actions.onOpenRoute("search_input")
         ButtonKind.Home -> context.actions.onOpenRoute("home")
         ButtonKind.Back -> context.actions.onClose()
+        ButtonKind.Unlock -> context.actions.onClose()
     }
 }
 
@@ -538,9 +584,10 @@ internal fun iconForButton(kind: ButtonKind, on: Boolean = false): Int = when (k
     ButtonKind.OpenPlayer -> R.drawable.expand_less
     ButtonKind.Rotate -> R.drawable.screen_rotation
     ButtonKind.Settings -> R.drawable.settings
-    ButtonKind.Search -> R.drawable.search_filled
+    ButtonKind.Search -> R.drawable.search_outline
     ButtonKind.Home -> R.drawable.home_filled
     ButtonKind.Back -> R.drawable.arrow_back
+    ButtonKind.Unlock -> R.drawable.lock_open
 }
 
 @DrawableRes
@@ -549,7 +596,7 @@ private fun iconFor(target: SkinTarget, on: Boolean): Int = when (target) {
     is SkinTarget.Action -> when (val a = target.target) {
         is ActionTarget.Control -> iconForButton(a.kind, on)
         is ActionTarget.Sheet -> iconForSheet(a.kind)
-        is ActionTarget.Search -> R.drawable.search_filled
+        is ActionTarget.Search -> R.drawable.search_outline
         is ActionTarget.Route -> R.drawable.navigate_next
         is ActionTarget.SetField, is ActionTarget.SetAppSetting -> R.drawable.tune
         is ActionTarget.Link, is ActionTarget.Page, is ActionTarget.ModuleSheet -> R.drawable.puzzle

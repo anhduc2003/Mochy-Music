@@ -225,6 +225,11 @@ class FloatingLyrics(
         }
     }
 
+    fun dismissFromTaskRemoval() {
+        dismissed.value = true
+        close()
+    }
+
     private fun close() {
         openJob?.cancel()
         openJob = null

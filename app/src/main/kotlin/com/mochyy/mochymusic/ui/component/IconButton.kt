@@ -12,7 +12,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
@@ -31,6 +30,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.mochyy.mochymusic.ui.theme.CircleShape
 
 @Composable
 fun ResizableIconButton(
@@ -41,6 +41,7 @@ fun ResizableIconButton(
     indication: Indication? = null,
     onClick: () -> Unit = {},
 ) {
+    val haptics = LocalMochyHaptics.current
     Image(
         painter = painterResource(icon),
         contentDescription = null,
@@ -50,7 +51,10 @@ fun ResizableIconButton(
                 indication = indication ?: ripple(bounded = false),
                 interactionSource = remember { MutableInteractionSource() },
                 enabled = enabled,
-                onClick = onClick,
+                onClick = {
+                    haptics.play(HapticCue.TAP)
+                    onClick()
+                },
             )
             .alpha(if (enabled) 1f else 0.5f),
     )
@@ -67,6 +71,7 @@ fun IconButton(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable () -> Unit,
 ) {
+    val haptics = LocalMochyHaptics.current
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -74,8 +79,14 @@ fun IconButton(
             .clip(CircleShape)
             .background(color = colors.containerColor)
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
+                onClick = {
+                    haptics.play(HapticCue.TAP)
+                    onClick()
+                },
+                onLongClick = {
+                    haptics.play(HapticCue.LONG_PRESS)
+                    onLongClick()
+                },
                 enabled = enabled,
                 role = Role.Button,
                 interactionSource = interactionSource,

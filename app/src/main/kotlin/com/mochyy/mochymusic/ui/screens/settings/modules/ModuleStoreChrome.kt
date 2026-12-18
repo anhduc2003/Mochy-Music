@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -61,7 +59,9 @@ import com.mochyy.mochymusic.modules.browser.FeedPerson
 import com.mochyy.mochymusic.ui.component.BlurDirection
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.scrollEdgeFade
 import kotlin.math.roundToInt
 
@@ -197,9 +197,10 @@ private fun Modifier.searchPlacement(list: LazyListState, stick: State<Float>, s
     val button = StoreButton.toPx()
     val screen = constraints.maxWidth.toFloat()
     // open, it covers the title row, or the bar from the back button to the edge once it's up there
-    val wide = lerp(screen - pad * 2, screen - pad * 2 - button - StoreButtonGap.toPx(), p).coerceAtMost(StoreSearchMaxWidth.toPx())
-    val width = lerp(button, wide, shown.value).roundToInt()
-    val placeable = measurable.measure(Constraints.fixed(width, button.roundToInt()))
+    val wide = lerp(screen - pad * 2, screen - pad * 2 - button - StoreButtonGap.toPx(), p)
+        .coerceIn(0f, StoreSearchMaxWidth.toPx().coerceAtLeast(0f))
+    val width = lerp(button, wide, shown.value).roundToInt().coerceAtLeast(0)
+    val placeable = measurable.measure(Constraints.fixed(width, button.roundToInt().coerceAtLeast(0)))
     val barY = barTop.toPx()
     val title = list.topOf(CategoriesKey)?.let { it + (StoreTitleHeight.toPx() - button) / 2f } ?: barY
     val y = lerp(title.coerceAtLeast(barY), barY, p)

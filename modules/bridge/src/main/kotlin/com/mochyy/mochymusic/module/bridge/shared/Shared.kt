@@ -1,8 +1,8 @@
-// the only classes mochy and a zip module share at runtime: just text, bytes and these few shapes cross, so neither side's kotlin, r8 or library versions can trip the other
+// the only classes mochy and a zip module or .mochypck share at runtime: just text, bytes, and these few interfaces cross so kotlin or r8 versions can never collide
 
 package com.mochyy.mochymusic.module.bridge.shared
 
-/** the module's end, mochy loads it from the zip's code and calls it */
+/** the module's end, mochy loads it from the pack or zip code and calls it */
 interface ModuleBridge {
     /** makes the module from its class name and says what it is, as json */
     fun open(entry: String): String
@@ -24,6 +24,9 @@ interface ModuleBridge {
 
 /** mochy's end, everything the module can reach */
 interface HostBridge {
+    /** Optional LibExpose RPC. Only the host decides which local playlists are visible. */
+    fun playlists(request: String): String = com.mochyy.mochymusic.module.LibExpose.UNAVAILABLE
+
     fun get(key: String): String?
 
     fun set(key: String, value: String?)
@@ -34,6 +37,9 @@ interface HostBridge {
     fun log(message: String)
 
     fun folder(): String
+
+    /** optional android application context handed to user-trusted .mochypck modules for webview/cookie features */
+    fun platformContext(): Any? = null
 }
 
 /** how a slow call answers */

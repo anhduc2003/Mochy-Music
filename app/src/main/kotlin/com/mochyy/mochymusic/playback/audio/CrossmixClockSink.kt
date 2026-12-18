@@ -9,12 +9,7 @@ import com.mochyy.mochymusic.eq.audio.TrackLevel
 import com.mochyy.mochymusic.eq.audio.VolumeCurve
 import java.nio.ByteBuffer
 
-/**
- * Tells the Crossmix renderer where in its song each buffer sits. Media3 1.7 gives audio
- * processors no timestamps, but every buffer passes through here with one, and the stream offset
- * that turns it into a position in the song arrives here too. The processor runs inside
- * [handleBuffer], so the timestamp it's given is always the one for the audio it's about to see.
- */
+// tells the crossmix renderer where in its song each buffer sits, media3 1.7 gives audio processors no timestamps but every buffer passes through here with one along with the stream offset that turns it into a position, and the processor runs inside the buffer handler so its timestamp is always for the audio it's about to see
 @UnstableApi
 class CrossmixClockSink(
     delegate: AudioSink,
@@ -35,21 +30,21 @@ class CrossmixClockSink(
     private var appliedCurve: VolumeCurve? = null
     private var appliedReplayGain = 1f
     private var appliedTrackNormalization = 1f
+    private var appliedMatch = 1f
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        // a buffer the sink couldn't take yet comes back with the same timestamp, part-consumed;
-        // stamping it again would pull the clock back by whatever was already processed
+        // a buffer the sink couldn't take yet comes back with the same timestamp part consumed, and stamping it again would pull the clock back by whatever was already processed
         if (presentationTimeUs != lastTimestampUs) {
             lastTimestampUs = presentationTimeUs
             processor.onInputTimestamp(presentationTimeUs)
             spectrum?.onBuffer(buffer, presentationTimeUs)
         }
-        // the curve or the song's normalization changed: the player won't send its (unchanged)
-        // volume again
+        // the curve or the song's normalization changed and the player won't send its unchanged volume again
         if (audioFx != null && (
                 audioFx.volumeCurve !== appliedCurve ||
                     replayGainFactor() != appliedReplayGain ||
-                    trackNormalizationFactor() != appliedTrackNormalization
+                    trackNormalizationFactor() != appliedTrackNormalization ||
+                    matchFactor() != appliedMatch
                 )
         ) applyVolume()
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
@@ -65,13 +60,17 @@ class CrossmixClockSink(
         appliedCurve = curve
         appliedReplayGain = replayGainFactor()
         appliedTrackNormalization = trackNormalizationFactor()
-        super.setVolume((curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization)
+        appliedMatch = matchFactor()
+        super.setVolume((curve?.gain(requestedVolume) ?: requestedVolume) * appliedReplayGain * appliedTrackNormalization * appliedMatch)
     }
 
     private fun replayGainFactor(): Float {
         val fx = audioFx ?: return 1f
         return replayGain?.linear(fx.replayGain, fx.normalize) ?: 1f
     }
+
+    // applies with normalization on or off, it only matches the copy to what was just heard
+    private fun matchFactor(): Float = trackLevel?.match?.coerceIn(0.05f, 1f) ?: 1f
 
     private fun trackNormalizationFactor(): Float {
         val fx = audioFx ?: return 1f

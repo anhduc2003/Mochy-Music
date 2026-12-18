@@ -10,34 +10,51 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.edit
 import com.mochyy.mochymusic.constants.EnableMonochromeBackendKey
+import com.mochyy.mochymusic.constants.AllowHttpKey
+import com.mochyy.mochymusic.constants.AllowLocalNetworkKey
 import com.mochyy.mochymusic.eq.mixer.ModuleProcessors
-import com.mochyy.mochymusic.lyrics.LyricsProviderRegistry
-import com.mochyy.mochymusic.lyrics.ModuleLyricsProvider
 import com.mochyy.mochymusic.module.AccountState
 import com.mochyy.mochymusic.module.HttpRequest
 import com.mochyy.mochymusic.module.HttpResponse
 import com.mochyy.mochymusic.module.LookModule
-import com.mochyy.mochymusic.module.LyricsModule
 import com.mochyy.mochymusic.module.MODULE_API_VERSION
-import com.mochyy.mochymusic.module.MetadataModule
 import com.mochyy.mochymusic.module.MochyModule
 import com.mochyy.mochymusic.module.ModuleArt
 import com.mochyy.mochymusic.module.ModuleFeature
 import com.mochyy.mochymusic.module.ModuleField
 import com.mochyy.mochymusic.module.ModuleFields
+import com.mochyy.mochymusic.db.MusicDatabase
+import com.mochyy.mochymusic.module.LibExpose
 import com.mochyy.mochymusic.module.ModuleHost
+import com.mochyy.mochymusic.modules.libexpose.PlaylistGrants
 import com.mochyy.mochymusic.module.ModuleStorage
-import com.mochyy.mochymusic.module.applemusic.AppleMusicModule
+import com.mochyy.mochymusic.module.WebCheck
 import com.mochyy.mochymusic.module.bridge.BridgedModule
 import com.mochyy.mochymusic.module.jiosaavn.JioSaavnModule
 import com.mochyy.mochymusic.module.soundcloud.SoundCloudModule
 import com.mochyy.mochymusic.module.monochrome.MonochromeModule
 import com.mochyy.mochymusic.modules.code.CodeModules
 import com.mochyy.mochymusic.modules.code.CodeSkinModule
+import com.mochyy.mochymusic.modules.graph.AppGraphStore
+import com.mochyy.mochymusic.modules.graph.AppRoutes
+import com.mochyy.mochymusic.modules.graph.GraphCompiler
+import com.mochyy.mochymusic.modules.graph.GraphMigration
+import com.mochyy.mochymusic.modules.graph.RoutePlan
+import com.mochyy.mochymusic.modules.graph.RoutePublisher
+import com.mochyy.mochymusic.modules.graph.Slot
+import com.mochyy.mochymusic.modules.graph.SlotCandidates
 import com.mochyy.mochymusic.modules.local.LocalModule
+import com.mochyy.mochymusic.modules.pack.InstalledPackInfo
+import com.mochyy.mochymusic.modules.pack.MochyPackManager
+import com.mochyy.mochymusic.modules.pack.PackCheckOutcome
+import com.mochyy.mochymusic.modules.pack.PreinstalledPacks
+import com.mochyy.mochymusic.modules.pack.PreparedPack
+import com.mochyy.mochymusic.modules.pack.sandbox.PackSandbox
 import com.mochyy.mochymusic.modules.security.ModuleSanitizer
+import com.mochyy.mochymusic.modules.security.ModuleNetworkAccess
 import com.mochyy.mochymusic.modules.security.ModuleUrlGuard
 import com.mochyy.mochymusic.modules.security.SecretGuard
+import com.mochyy.mochymusic.modules.security.UnverifiedCode
 import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.modules.skin.LookValues
 import com.mochyy.mochymusic.modules.skin.ModuleMenu
@@ -60,11 +77,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,8 +107,18 @@ sealed interface ModuleOrigin {
     data class App(val packageName: String) : ModuleOrigin
     data class Web(val base: String) : ModuleOrigin
     data class File(val fileName: String) : ModuleOrigin
-    /** a zip that brought code of its own, signed with mochy's key */
-    data class Code(val fileName: String) : ModuleOrigin
+    /** a zip that brought code of its own, signed with mochy's key, or by someone else when [unverified] */
+    data class Code(val fileName: String, val unverified: Boolean = false) : ModuleOrigin
+    /** a compiled .mochypck binary pack (official mochy-signed or user-approved community pack) */
+    data class Pack(
+        val packId: String,
+        val packName: String,
+        val packSha256: String,
+        val official: Boolean,
+        val iconPath: String? = null,
+        /** came inside mochy's apk, so it's switched off instead of removed */
+        val preinstalled: Boolean = false,
+    ) : ModuleOrigin
 }
 
 /** a module as the settings show it */
@@ -119,11 +149,10 @@ data class ModuleEntry(
 ) {
     val id: String get() = module.info.id
 
-    val icon: String? get() = safeArt((module as? ModuleArt)?.icon)
+    val icon: String? get() = safeArt((module as? ModuleArt)?.icon ?: (origin as? ModuleOrigin.Pack)?.iconPath)
 
     val banner: String? get() = safeArt((module as? ModuleArt)?.banner)
 
-    // a module's picture is a file inside its own folder or an https link, never anything else
     private fun safeArt(raw: String?): String? {
         val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (value.startsWith("/")) {
@@ -144,12 +173,15 @@ class ModuleRegistry @Inject constructor(
     @ApplicationContext private val context: Context,
     /** where the mixer finds the effects modules bring */
     private val processors: ModuleProcessors,
+    private val library: dagger.Lazy<MusicDatabase>,
+    /** which slot each module serves, from the app manager's graph */
+    private val graphStore: AppGraphStore,
 ) {
     // the same file the switches always lived in, so nobody's choices are lost
     private val prefs = context.getSharedPreferences("source_modules", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val looks = ModuleLooks(context)
-    private val updates by lazy { ModuleUpdates(prefs, sandboxClient) }
+    private val updates by lazy { ModuleUpdates(prefs, sandboxClient, ::clientFor) }
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -162,6 +194,60 @@ class ModuleRegistry @Inject constructor(
 
     // locked-down client for modules: no localhost/lan, no cookies, manual redirect checks
     private val sandboxClient by lazy { ModuleUrlGuard.buildSandboxedClient(client) }
+    // the same lock-down for modules allowed on the home network and tailscale, in a pool of its own
+    private val localClient by lazy { ModuleUrlGuard.buildLocalClient(client) }
+    // one per port, for modules on a server on this phone
+    private val phoneClients = java.util.concurrent.ConcurrentHashMap<Int, OkHttpClient>()
+
+    init {
+        com.mochyy.mochymusic.backend.CatalogBackend.onSetQueueMoodsEnabled = { enabled ->
+            com.mochyy.mochymusic.backend.CatalogBackend.activeModuleId?.let { id ->
+                setPick(id, "queue_moods", if (enabled) "on" else "off")
+            }
+        }
+        // every module's local network switch, known before the first module is attached or a saved link is read
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(LocalNetworkKey) && value == true) ModuleNetworkAccess.set(key.removePrefix(LocalNetworkKey), true)
+        }
+        // allow http and local network / tailscale in security & privacy, read on every call through reachOf and the guard
+        scope.launch {
+            context.dataStore.data.map { it[AllowHttpKey] == true }.distinctUntilChanged().collect { ModuleNetworkAccess.httpAllowed = it }
+        }
+        scope.launch {
+            context.dataStore.data.map { it[AllowLocalNetworkKey] == true }.distinctUntilChanged().collect { ModuleNetworkAccess.localNetworkAllowed = it }
+        }
+        // code signed by someone else stops when the switch goes off or its week runs out, and starts again when it's back on
+        scope.launch {
+            UnverifiedCode.allowedUntil(context).collectLatest { until ->
+                val left = until - System.currentTimeMillis()
+                if (until != UnverifiedCode.Forever && left > 0) delay(left)
+                matchUnverifiedCode(UnverifiedCode.isAllowed(context))
+            }
+        }
+    }
+
+    private fun clientFor(reach: ModuleUrlGuard.Reach): OkHttpClient = when (reach) {
+        ModuleUrlGuard.Reach.Public -> sandboxClient
+        ModuleUrlGuard.Reach.LocalNetwork -> localClient
+        is ModuleUrlGuard.Reach.ThisPhone -> phoneClients.getOrPut(reach.port) { ModuleUrlGuard.buildPhoneClient(client, reach.port) }
+    }
+
+    fun hasLocalNetwork(id: String): Boolean = ModuleNetworkAccess.allows(id)
+
+    /** added from a link to a server on this phone, which the home network switch has nothing to do with */
+    fun isOnThisPhone(id: String): Boolean = ModuleNetworkAccess.isOnThisPhone(id)
+
+    internal fun reachOf(id: String): ModuleUrlGuard.Reach = ModuleNetworkAccess.reachOf(id)
+
+    /** lets a module reach the home network and tailscale (never this phone), or takes that away */
+    fun setLocalNetwork(id: String, on: Boolean) {
+        prefs.edit { if (on) putBoolean(LocalNetworkKey + id, true) else remove(LocalNetworkKey + id) }
+        ModuleNetworkAccess.set(id, on)
+    }
+
+    /** whether [link] needs local network access, for a server a module is about to add; looks the name up, so off the main thread */
+    fun needsLocalNetwork(id: String, link: String): Boolean =
+        !ModuleNetworkAccess.allows(id) && ModuleUrlGuard.isLocalNetworkUrl(link.trim())
 
     @Volatile
     private var loaded: List<Pair<MochyModule, ModuleOrigin>>? = null
@@ -169,10 +255,19 @@ class ModuleRegistry @Inject constructor(
     private val modules: List<Pair<MochyModule, ModuleOrigin>>
         get() = loaded ?: synchronized(this) { loaded ?: load().also { loaded = it } }
 
+    // what the unverified code switch said when the running list last matched it, so only a real change starts or stops anything
+    @Volatile
+    private var unverifiedAllowed: Boolean? = null
+
     private val _entries = MutableStateFlow<List<ModuleEntry>>(emptyList())
 
     /** filled by [refresh]; the settings call it when they open */
     val entries: StateFlow<List<ModuleEntry>> = _entries.asStateFlow()
+
+    private val _installedPacks = MutableStateFlow<List<InstalledPackInfo>>(emptyList())
+
+    /** installed .mochypck binary packs shown in modules settings */
+    val installedPacks: StateFlow<List<InstalledPackInfo>> = _installedPacks.asStateFlow()
 
     private val _ready = MutableStateFlow(false)
 
@@ -186,10 +281,21 @@ class ModuleRegistry @Inject constructor(
     // one module's settings reach it in the order they were made, whichever thread is handing them over
     private val fieldLock = Any()
 
+    // the first load and the preinstalled pack, done in the background as mochy starts
+    private val startup: Job
+
     init {
+        // the hit rates the graph's smart sort reads, loaded before the first song asks anyone
+        com.mochyy.mochymusic.modules.graph.ProviderStats.load(context)
         // the module player picked last time, kept here beside the switches
         ActiveSkin.restorePick(prefs.getString(PlayerPickKey, null).orEmpty())
         ActiveSkin.onPick = { key -> prefs.edit { putString(PlayerPickKey, key) } }
+        ActiveSkin.restoreLockPick(prefs.getString(LockPickKey, null).orEmpty())
+        ActiveSkin.onPickLock = { key -> prefs.edit { putString(LockPickKey, key) } }
+        // only pre-warm the isolated sandbox when a community pack actually has an enabled provider
+        if (MochyPackManager.savedPacks(prefs).any { pack -> !pack.official && pack.providerIds.any(::isEnabled) }) {
+            PackSandbox.warm(context)
+        }
         scope.launch {
             for (ignored in refreshes) {
                 // one bad module must not stop the list from ever loading again, so a failed pass is logged and the
@@ -198,22 +304,66 @@ class ModuleRegistry @Inject constructor(
             }
         }
         // lyrics modules have to be in the lyrics sources before the first song asks for lyrics
-        refresh()
+        startup = scope.launch {
+            runCatching { buildEntries() }.onFailure { Timber.tag(Tag).e(it, "Couldn't rebuild the module list") }
+            // after the first load, so its tidy-up can't sweep away the folder the install is writing
+            preinstall()
+            firstGraph()
+            // Only the singleton's initial load schedules these jobs. Opening settings also calls refresh().
+            for (entry in entries.value) {
+                val pack = entry.origin as? ModuleOrigin.Pack ?: continue
+                val provider = entry.module as? BridgedModule ?: continue
+                if (!entry.active || !provider.supportsLibExpose) continue
+                val grants = PlaylistGrants(context, pack, entry.id)
+                if (!grants.startup) continue
+                scope.launch sync@{
+                    if (module(entry.id) !== provider || !isEnabled(entry.id) || !grants.startup) return@sync
+                    try {
+                        kotlinx.coroutines.withTimeout(60_000L) { provider.startPlaylistSync() }
+                    } catch (_: Exception) {
+                        Timber.w("Playlist startup sync failed for %s", entry.id)
+                    }
+                }
+            }
+        }
+        // a graph edit hands every backend its new providers without loading anything again
+        scope.launch { graphStore.graph.drop(1).collect { refresh() } }
     }
+
+    // the first app graph comes from the settings people already had, once the modules it talks about are loaded
+    private suspend fun firstGraph() {
+        if (!graphStore.needsFirstGraph()) return
+        runCatching { graphStore.setFirst(GraphMigration.build(context, SlotCandidates.installed(_entries.value))) }
+            .onFailure { Timber.w(it, "Couldn't build the first app graph") }
+    }
+
+    // mochy essentials comes inside the app, so it goes in on the first start without anyone picking it
+    private fun preinstall() {
+        runCatching {
+            val prepared = PreinstalledPacks.due(context, prefs) ?: return
+            if (installPack(prepared) != null) PreinstalledPacks.markChecked(context, prefs) else prepared.stagedFile.delete()
+        }.onFailure { Timber.w(it, "Couldn't put the preinstalled pack in") }
+    }
+
+    /** waits until the pack that comes with mochy is in, so a first start or an update doesn't ask for a pack it already has */
+    suspend fun awaitStartup() = startup.join()
 
     fun module(id: String): MochyModule? = modules.firstOrNull { it.first.info.id == id }?.first
 
+    fun isOfficialOrBuiltIn(id: String): Boolean {
+        val origin = modules.firstOrNull { it.first.info.id == id }?.second ?: return false
+        return origin == ModuleOrigin.BuiltIn || (origin is ModuleOrigin.Pack && origin.official)
+    }
+
     fun all(): List<MochyModule> = modules.map { it.first }
 
-    // youtube starts on, modules start off until they're turned on (or signed in to)
     fun isEnabled(id: String): Boolean = prefs.getBoolean("enabled_$id", id == SourceModules.YouTubeId)
 
     /** Observe the switch, independently of the module's account or server status. */
-    fun observeEnabled(id: String) = entries
+    fun observeEnabled(id: String): kotlinx.coroutines.flow.Flow<Boolean> = entries
         .map { isEnabled(id) }
         .distinctUntilChanged()
 
-    // a code module is someone else's code running inside mochy, so the sheet warns once before it is turned on
     fun hasAcknowledgedScriptWarning(id: String): Boolean = prefs.getBoolean("script_warn_ack_$id", false)
 
     fun acknowledgeScriptWarning(id: String) {
@@ -329,44 +479,56 @@ class ModuleRegistry @Inject constructor(
                 ranges = (module as? FieldRanges)?.ranges.orEmpty(),
             )
         }.sortedBy { entry -> order.indexOf(entry.id).let { if (it < 0) Int.MAX_VALUE else it } }
-        // the looks that are on, highest first: where two bring the same setting, player, font or glass, the higher one wins
-        val looks = list.filter { it.active && restyles(it.module) }
+        // new modules take their places in the graph first, so what they add works without opening it
+        val installed = SlotCandidates.installed(list)
+        graphStore.placeNew(installed)
+        val plan = graphStore.graph.value?.let { GraphCompiler.compile(it, installed) } ?: RoutePlan.Unread
+        // publish routes/backends (including LyricsProviderRegistry) before notifying plan/entries observers so App Manager and LyricsHelper never observe an empty registry
+        RoutePublisher.publish(list, plan)
+        AppRoutes.publish(plan)
+        // the looks that are on, highest first: where two bring the same setting, player, font or glass, the higher one wins; the graph can pause one or unplug them all
+        val looks = plan.arrange(Slot.Looks, list.filter { it.active && restyles(it.module) }) { it.id }
         _entries.value = list.map { entry -> coveredBy(entry, looks)?.let { entry.copy(coveredBy = it) } ?: entry }
         val glass = looks.firstOrNull { it.glass != null }
         ActiveSkin.publish(
             SkinParts(
                 // every look's players can be picked, so they never cover each other
                 players = looks.mapNotNull { entry -> entry.skin?.takeIf { it.players.isNotEmpty() }?.let { LookValues(it, entry.values) } },
+                lockScreens = looks.mapNotNull { entry -> entry.skin?.takeIf { it.lockScreens.isNotEmpty() }?.let { LookValues(it, entry.values) } },
                 font = looks.firstOrNull { it.skin?.font?.wholeApp == true }?.skin,
                 glassSkin = glass?.skin,
                 glass = glass?.glass,
                 bar = looks.firstOrNull { it.skin?.bar != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
                 mini = looks.firstOrNull { it.skin?.mini != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
+                floating = looks.firstOrNull { it.skin?.floating != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
+                sheet = looks.firstOrNull { it.skin?.sheet != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
+                appBackground = looks.firstOrNull { it.skin?.appBackground != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
+                menuStyle = looks.firstOrNull { it.skin?.menuStyle != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
                 // a page can take one of mochy's over from any module that's on, not only a look
                 pages = list.filter { it.active }.mapNotNull { entry -> entry.skin?.takeIf { it.takeovers.isNotEmpty() }?.let { LookValues(it, entry.values) } },
+                // any module that's on can bring sheets, not only a look
+                sheets = list.filter { it.active }.mapNotNull { entry -> entry.skin?.takeIf { it.sheets.isNotEmpty() }?.let { LookValues(it, entry.values) } },
+                theme = looks.firstOrNull { it.skin?.theme != null }?.let { entry -> entry.skin?.let { LookValues(it, entry.values) } },
             ),
             scope,
         )
         syncLooks(looks)
-        LyricsProviderRegistry.setModuleProviders(
-            list.filter { it.active && it.adds(ModuleFeature.Lyrics) }.mapNotNull { (it.module as? LyricsModule)?.let(::ModuleLyricsProvider) },
-        )
-        ModuleMetadata.sources = list.filter { it.active && it.adds(ModuleFeature.Metadata) }.mapNotNull { it.module as? MetadataModule }
         ModuleMenu.publish(list.filter { it.active }.mapNotNull { (it.module as? SkinSource)?.skin })
-        publishAudio(list)
+        publishAudio(list, plan)
         _ready.value = true
     }
 
     private var audioJob: Job? = null
 
     // the mixer offers what every module that's on brings; reading scripts and opening libraries stays off the main thread, the latest list wins
-    private fun publishAudio(list: List<ModuleEntry>) {
+    private fun publishAudio(list: List<ModuleEntry>, plan: RoutePlan) {
         audioJob?.cancel()
         audioJob = scope.launch {
             processors.keepOnly(list.map { it.id }.toSet())
             for (entry in list) {
                 val audio = (entry.module as? AudioModule)?.audio
-                processors.publish(entry.id, if (entry.active && audio != null) audio.kinds else emptyList())
+                val offered = entry.active && audio != null && plan.isLive(Slot.Fx) && !plan.isPaused(Slot.Fx, entry.id)
+                processors.publish(entry.id, if (offered && audio != null) audio.kinds else emptyList())
             }
         }
     }
@@ -382,6 +544,11 @@ class ModuleRegistry @Inject constructor(
         if (entry.glass != null) add("glass")
         if (entry.skin?.bar != null) add("bar")
         if (entry.skin?.mini != null) add("mini")
+        if (entry.skin?.floating != null) add("floating")
+        if (entry.skin?.sheet != null) add("sheet")
+        if (entry.skin?.appBackground != null) add("appBackground")
+        if (entry.skin?.menuStyle != null) add("menuStyle")
+        if (entry.skin?.theme != null) add("theme")
     }
 
     // the first look above [entry] that takes something [entry] also brings, for its page to say so
@@ -418,32 +585,55 @@ class ModuleRegistry @Inject constructor(
             // the zip it came in and the manifest's folder inside it, to unpack its pictures and fonts from on install
             val zip: Uri? = null,
             val zipRoot: String = "",
-            // the zip's own code, already checked to be signed like mochy, waiting in the cache to be installed
+            // the zip's own code, waiting in the cache to be installed
             val code: File? = null,
             // where a newer copy can be found later: the github project or the link it came from
             val source: ModuleSource? = null,
+            // it lives on the home network or tailscale, so it's given local network access when it's added
+            val localNetwork: Boolean = false,
+            // it lives on a server on this phone, at this port
+            val phonePort: Int? = null,
+            // its code is signed by someone else and security & privacy allows that, so it waits for the person's typed yes
+            val unverified: Boolean = false,
+            // who made it, as its manifest says, for that typed yes
+            val author: String? = null,
         ) : LinkCheck
+        /** a verified .mochypck binary pack awaiting user confirmation before install */
+        data class ReadyPack(val prepared: PreparedPack) : LinkCheck
+        /** a .mochypck file failed cryptographic or schema verification */
+        data class InvalidPack(val reason: String) : LinkCheck
         data object NotALink : LinkCheck
+        /** a server on this phone, or plain http on the home network, while allow http is off in security & privacy */
+        data object NeedsHttp : LinkCheck
         data object Unreachable : LinkCheck
         data object NotAModule : LinkCheck
         data object Website : LinkCheck
         data object NotAZip : LinkCheck
         data object NeedsUrl : LinkCheck
         /** its code isn't signed with this mochy's key, so it can't run here */
-        data object NotSigned : LinkCheck
+        data class NotSigned(val author: String? = null, val name: String? = null) : LinkCheck
         /** a github project with no published release */
         data object NoRelease : LinkCheck
         /** the newest release has no zip with mochyymodule in its name */
         data object NoModuleInRelease : LinkCheck
     }
 
-    /** fetches the link's manifest.json without adding anything; a github project's link fetches its newest release's module zip instead */
     suspend fun check(link: String): LinkCheck = withContext(Dispatchers.IO) {
         GitHubReleases.parse(link)?.let { return@withContext checkGitHub(it) }
         val base = WebModuleManifest.baseOf(link) ?: return@withContext LinkCheck.NotALink
-        if (!ModuleUrlGuard.isSafeRemoteUrl(base)) return@withContext LinkCheck.NotALink
+        // a link to this phone, the home network or tailscale was typed in by the person themselves, so it's read with that access and the module keeps it
+        val phonePort = ModuleUrlGuard.thisPhonePortOf(base)
+        val local = phonePort == null && ModuleUrlGuard.isLocalNetworkUrl(base)
+        val plainHttp = base.startsWith("http://", ignoreCase = true)
+        if (!ModuleNetworkAccess.httpAllowed && (phonePort != null || (local && plainHttp))) return@withContext LinkCheck.NeedsHttp
+        val reach = when {
+            phonePort != null -> ModuleUrlGuard.Reach.ThisPhone(phonePort)
+            local -> ModuleUrlGuard.Reach.LocalNetwork
+            else -> ModuleUrlGuard.Reach.Public
+        }
+        if (!ModuleUrlGuard.isSafeRemoteUrl(base, reach = reach)) return@withContext LinkCheck.NotALink
         val text = runCatching {
-            ModuleUrlGuard.fetchCappedText(sandboxClient, "$base/manifest.json", MaxManifestBytes) ?: throw IOException("blocked")
+            ModuleUrlGuard.fetchCappedText(clientFor(reach), "$base/manifest.json", MaxManifestBytes, reach) ?: throw IOException("blocked")
         }.getOrElse { return@withContext LinkCheck.Unreachable }
         if (WebModuleManifest.isWebsite(text)) return@withContext LinkCheck.Website
         val manifest = WebModuleManifest.parse(text) ?: return@withContext LinkCheck.NotAModule
@@ -452,6 +642,8 @@ class ModuleRegistry @Inject constructor(
         LinkCheck.Ready(
             base, text, found.info.name, found.adds, alreadyAdded = module(found.info.id) != null, from = base.substringAfter("://"),
             source = ModuleSource.Link(base, ModuleUpdates.fingerprint(text)),
+            localNetwork = local,
+            phonePort = phonePort,
         )
     }
 
@@ -470,8 +662,18 @@ class ModuleRegistry @Inject constructor(
         return (result as? LinkCheck.Ready)?.copy(from = zip.from, source = source) ?: result
     }
 
-    /** reads a module's zip without adding anything: its manifest.json, and the service it names when it plays songs or lyrics */
+    /** reads a module's zip or compiled .mochypck without adding anything */
     suspend fun checkZip(uri: Uri): LinkCheck = withContext(Dispatchers.IO) {
+        if (MochyPackManager.isPackUri(context, uri)) {
+            val installedIds = _installedPacks.value.map { it.packId }.toSet()
+            return@withContext when (val outcome = MochyPackManager.check(context, uri, fileNameOf(uri), installedIds)) {
+                is PackCheckOutcome.Ready -> takenIdIn(outcome.prepared)?.let { taken ->
+                    outcome.prepared.stagedFile.delete()
+                    LinkCheck.InvalidPack("It wants the id '$taken', which a module you already have uses")
+                } ?: LinkCheck.ReadyPack(outcome.prepared)
+                is PackCheckOutcome.Invalid -> LinkCheck.InvalidPack(outcome.reason)
+            }
+        }
         val (text, root) = runCatching { manifestInZip(uri) }.getOrNull() ?: return@withContext LinkCheck.NotAZip
         val manifest = WebModuleManifest.parse(text) ?: return@withContext LinkCheck.NotAModule
         manifest.code?.let { return@withContext checkCode(uri, text, root, manifest, it) }
@@ -488,12 +690,27 @@ class ModuleRegistry @Inject constructor(
         LinkCheck.Ready(null, text, local.info.name, local.adds, module(local.info.id) != null, fileNameOf(uri), uri, root)
     }
 
-    // a zip that brings its own code: checked to be signed like mochy now, so the sheet can say so before anything is added
+    // a community provider can't share an id with a module from anywhere else, only with an older copy of its own pack
+    private fun takenIdIn(prepared: PreparedPack): String? {
+        if (prepared.official) return null
+        val packId = prepared.index.packId
+        return prepared.index.providers.map { it.id }.firstOrNull { id ->
+            id in BuiltInIds || modules.any { (m, o) -> m.info.id == id && (o as? ModuleOrigin.Pack)?.packId != packId }
+        }
+    }
+
     private fun checkCode(uri: Uri, text: String, root: String, manifest: WebModuleManifest, code: String): LinkCheck {
         val cleanCode = code.trimStart('/')
         if (cleanCode.isBlank() || '\\' in cleanCode || '\u0000' in cleanCode || cleanCode.split('/').any { it.isEmpty() || it == "." || it == ".." }) return LinkCheck.NotAModule
         val apk = CodeModules.extract(context, uri, root + cleanCode) ?: return LinkCheck.NotAModule
-        if (!CodeModules.signedLikeMochy(context, apk)) return LinkCheck.NotSigned
+        val verified = CodeModules.signedLikeMochy(context, apk)
+        val author = manifest.author?.takeIf { it.isNotBlank() }
+        if (!verified && !UnverifiedCode.isAllowed(context)) {
+            return LinkCheck.NotSigned(author = author, name = manifest.name.takeIf { it.isNotBlank() })
+        }
+        if (!verified && !mayTakeUnverified(manifest.id)) {
+            return LinkCheck.InvalidPack("It wants the id '${manifest.id}', which a module you already have uses")
+        }
         val adds = buildSet {
             if (manifest.playsSongs) add(ModuleFeature.AudioSource)
             if (manifest.hasLyrics) add(ModuleFeature.Lyrics)
@@ -502,7 +719,14 @@ class ModuleRegistry @Inject constructor(
             if (manifest.bringsAudio) add(ModuleFeature.AudioProcessor)
         }
         val name = manifest.name.ifBlank { manifest.id }
-        return LinkCheck.Ready(null, text, name, adds, module(manifest.id) != null, fileNameOf(uri), uri, root, code = apk)
+        return LinkCheck.Ready(null, text, name, adds, module(manifest.id) != null, fileNameOf(uri), uri, root, code = apk, unverified = !verified, author = author)
+    }
+
+    // someone else's code only replaces an older copy of itself, never a built-in or anything added another way, or it could read that module's saved logins
+    private fun mayTakeUnverified(id: String): Boolean {
+        if (id in BuiltInIds) return false
+        val origin = modules.firstOrNull { it.first.info.id == id }?.second ?: return true
+        return origin is ModuleOrigin.Code && origin.unverified
     }
 
     // the zip's manifest.json and the folder it sits in, at its root or in the one folder most zip tools wrap things in
@@ -545,27 +769,21 @@ class ModuleRegistry @Inject constructor(
         }
     }.getOrNull() ?: uri.lastPathSegment.orEmpty()
 
-    /** adds a checked link or zip as a module, switched off until the user turns it on; gives back its id, null when a zip's code wouldn't start. unpacks a zip's files, so not on the main thread */
-    fun install(ready: LinkCheck.Ready, expectedId: String? = null): String? {
+    fun install(ready: LinkCheck.Ready, expectedId: String? = null, riskAccepted: Boolean = false): String? {
+        // someone else's code only goes in after the person typed their yes, and only while the switch is still on
+        if (ready.unverified && (!riskAccepted || !UnverifiedCode.isAllowed(context))) return null
         ready.code?.let { return installCode(ready, it, expectedId) }
-        // the sheet read this manifest already, but a second read can still fail on a zip that changed under us
-        val manifest = WebModuleManifest.parse(ready.manifestText) ?: return null
+        val manifest = requireNotNull(WebModuleManifest.parse(ready.manifestText))
         val base = ready.base
-        if (base != null && !ModuleUrlGuard.isSafeRemoteUrl(base)) return null
-        val newId = if (base != null) WebModuleManifest.idFor(base, manifest) else LocalModule.idFor(manifest)
-        // an update can't hijack another module's id
-        if (expectedId != null && newId != expectedId) return null
-        // the zip's pictures and fonts go in first, so the module is built with them in place; a link brings none, and old ones go
-        val files = ready.zip?.let { zip ->
-            try {
-                SkinFiles.unpack(context, zip, newId, ready.zipRoot)
-            } catch (error: Exception) {
-                // a zip that reads as a manifest but not as pictures would install a look whose font and shader are
-                // missing: nothing is replaced, and the sheet says the file couldn't be read
-                Timber.tag(Tag).w(error, "Couldn't unpack ${ready.from}")
-                return null
-            }
+        val reach = when {
+            ready.phonePort != null -> ModuleUrlGuard.Reach.ThisPhone(ready.phonePort)
+            ready.localNetwork -> ModuleUrlGuard.Reach.LocalNetwork
+            else -> ModuleUrlGuard.Reach.Public
         }
+        if (base != null && !ModuleUrlGuard.isSafeRemoteUrl(base, reach = reach)) return null
+        val newId = if (base != null) WebModuleManifest.idFor(base, manifest) else LocalModule.idFor(manifest)
+        if (expectedId != null && newId != expectedId) return null
+        val files = ready.zip?.let { SkinFiles.unpack(context, it, newId, ready.zipRoot) }
         if (ready.zip == null) SkinFiles.delete(context, newId)
         val (module, origin) = if (base != null) {
             WebModule(base, manifest, context.resources, files) to ModuleOrigin.Web(base)
@@ -573,6 +791,8 @@ class ModuleRegistry @Inject constructor(
             LocalModule(manifest, files) to ModuleOrigin.File(ready.from)
         }
         val id = module.info.id
+        if (ready.localNetwork) setLocalNetwork(id, true)
+        ModuleNetworkAccess.setPhonePort(id, ready.phonePort)
         synchronized(this) {
             if (base != null) {
                 val saved = savedWebModules().filter { it.optString("base") != base }
@@ -584,7 +804,7 @@ class ModuleRegistry @Inject constructor(
             }
             if (!prefs.contains("added_$id")) prefs.edit { putLong("added_$id", System.currentTimeMillis()) }
             prefs.edit { putLong("installed_$id", System.currentTimeMillis()) }
-            module.attach(hostFor(module))
+            module.attach(hostFor(module, origin))
             handValues(module)
             loaded = modules.filter { it.first.info.id != id } + (module to origin)
         }
@@ -593,11 +813,15 @@ class ModuleRegistry @Inject constructor(
         return id
     }
 
-    // the zip's code goes in a folder of its own and starts; one already here with the same id stops and is replaced
     private fun installCode(ready: LinkCheck.Ready, apk: File, expectedId: String? = null): String? {
         val manifest = WebModuleManifest.parse(ready.manifestText)
         val key = manifest?.id?.ifBlank { null } ?: ready.name
-        val installed = CodeModules.install(context, key, apk, expectedId = expectedId) ?: return null
+        val installed = CodeModules.install(
+            context, key, apk,
+            expectedId = expectedId,
+            allowUnverified = ready.unverified,
+            allowId = { !ready.unverified || mayTakeUnverified(it) },
+        ) ?: return null
         val id = installed.module.info.id
         // unpack pictures, fonts, shaders and surface data files sitting beside module.apk in the zip
         val files = ready.zip?.let { SkinFiles.unpack(context, it, id, ready.zipRoot) }
@@ -610,20 +834,91 @@ class ModuleRegistry @Inject constructor(
                 .put("file", ready.from)
                 .put("manifest", ready.manifestText)
             prefs.edit { putString(CodeModulesKey, JSONArray(saved + entry).toString()) }
-            // the old copy's folder goes on the next start, its code may still be finishing a call
             closeCodeModule(module(id))
             if (!prefs.contains("added_$id")) prefs.edit { putLong("added_$id", System.currentTimeMillis()) }
             prefs.edit { putLong("installed_$id", System.currentTimeMillis()) }
-            fresh.attach(hostFor(fresh))
+            val codeOrigin = ModuleOrigin.Code(ready.from, unverified = !installed.verified)
+            fresh.attach(hostFor(fresh, codeOrigin))
             handValues(fresh)
-            loaded = modules.filter { it.first.info.id != id } + (fresh to ModuleOrigin.Code(ready.from))
+            loaded = modules.filter { it.first.info.id != id } + (fresh to codeOrigin)
         }
         updates.installed(id, ready.source)
         refresh()
         return id
     }
 
-    // a code module runs in a process of its own and has to be stopped before its copy is swapped
+    /** installs a user-approved verified .mochypck binary pack and activates its bundled providers */
+    fun installPack(prepared: PreparedPack): List<String>? {
+        val installed = MochyPackManager.install(context, prefs, prepared) ?: return null
+        val packOrigin = ModuleOrigin.Pack(
+            packId = installed.info.packId,
+            packName = installed.info.name,
+            packSha256 = installed.info.packSha256,
+            official = installed.info.official,
+            iconPath = installed.info.iconPath,
+            preinstalled = installed.info.preinstalled,
+        )
+        // an official pack may stand in for a module with the same id; a community one only ever replaces its own older copy
+        val newIds = if (installed.info.official) installed.providers.map { it.module.info.id }.toSet() else emptySet()
+        synchronized(this) {
+            modules.filter { (m, o) ->
+                (o as? ModuleOrigin.Pack)?.packId == installed.info.packId || m.info.id in newIds
+            }.forEach { (m, previous) ->
+                if (previous is ModuleOrigin.Pack && previous.packSha256 != packOrigin.packSha256) {
+                    PlaylistGrants(context, previous, m.info.id).clear()
+                }
+                closeCodeModule(m)
+            }
+
+            val pairs = installed.providers.map { p ->
+                p.module.attach(hostFor(p.module, packOrigin))
+                handValues(p.module)
+                p.module to packOrigin
+            }
+            val kept = modules.filter { (m, o) ->
+                (o as? ModuleOrigin.Pack)?.packId != installed.info.packId && m.info.id !in newIds
+            }
+            loaded = kept + pairs
+            _installedPacks.value = MochyPackManager.savedPacks(prefs)
+        }
+        refresh()
+        return installed.providers.map { it.module.info.id }
+    }
+
+    /** turns every provider in a pack on or off at once, the way a preinstalled pack is put away */
+    fun setPackEnabled(packId: String, on: Boolean) {
+        val ids = providersOf(packId)
+        if (ids.isEmpty()) return
+        prefs.edit { ids.forEach { putBoolean("enabled_$it", on) } }
+        refresh()
+    }
+
+    private fun providersOf(packId: String): List<String> =
+        modules.filter { (_, o) -> (o as? ModuleOrigin.Pack)?.packId == packId }.map { it.first.info.id }
+
+    /** a zip an installed pack brought along, only while it still matches the pack's own hash */
+    fun bundledZip(packId: String, zipPath: String): java.io.File? = MochyPackManager.bundledZip(context, prefs, packId, zipPath)
+
+    /** removes an installed .mochypck pack and every provider bundled inside it */
+    fun removePack(packId: String) {
+        val victims = modules.filter { (_, o) -> (o as? ModuleOrigin.Pack)?.packId == packId }
+        victims.forEach { (m, origin) ->
+            PlaylistGrants(context, origin as ModuleOrigin.Pack, m.info.id).clear()
+            runCatching { m.signOut() }
+            closeCodeModule(m)
+            val id = m.info.id
+            scope.launch { folderFor(id).deleteRecursively() }
+            context.getSharedPreferences(storageNameFor(id), Context.MODE_PRIVATE).edit { clear() }
+            graphStore.forget(id)
+        }
+        synchronized(this) {
+            MochyPackManager.removePack(context, prefs, packId)
+            loaded = modules.filter { (_, o) -> (o as? ModuleOrigin.Pack)?.packId != packId }
+            _installedPacks.value = MochyPackManager.savedPacks(prefs)
+        }
+        refresh()
+    }
+
     private fun closeCodeModule(module: MochyModule?) {
         when (module) {
             is BridgedModule -> module.close()
@@ -633,7 +928,6 @@ class ModuleRegistry @Inject constructor(
 
     // ---- updates --------------------------------------------------------------------------------
 
-    /** asks every module's github project or link whether a newer copy is out; [force] skips the wait between checks, [only] checks one */
     suspend fun checkUpdates(force: Boolean, only: String? = null) = withContext(Dispatchers.IO) {
         modules.map { it.first }.filter { only == null || it.info.id == only }.forEach { module ->
             runCatching { updates.check(module.info.id, module.info.version, force, preferDebug = PreferDebugZips) }
@@ -641,27 +935,35 @@ class ModuleRegistry @Inject constructor(
         refresh()
     }
 
-    /** fetches the newer copy from where the module came from and puts it in place; its switch and settings stay */
     suspend fun update(id: String): LinkCheck {
         val source = updates.source(id) ?: return LinkCheck.NotALink
         val check = check(source.link)
         if (check !is LinkCheck.Ready) return check
-        // a link the author moved to another module can't replace this one
+        // an update can't hijack another module's id, even for code zips
         if (check.code == null && idOf(check) != id) return LinkCheck.NotAModule
-        withContext(Dispatchers.IO) { install(check, expectedId = id) } ?: return LinkCheck.NotAModule
+        // code that's now signed by someone else only updates a module that was already let in that way
+        val wasUnverified = (modules.firstOrNull { it.first.info.id == id }?.second as? ModuleOrigin.Code)?.unverified == true
+        if (check.unverified && !wasUnverified) return LinkCheck.NotSigned(check.author, check.name)
+        withContext(Dispatchers.IO) { install(check, expectedId = id, riskAccepted = check.unverified) } ?: return LinkCheck.NotAModule
         return check
     }
 
     // the id a checked link or zip turns into once it's added
-    private fun idOf(ready: LinkCheck.Ready): String? {
+    /** the id a checked module will have once it's added */
+    fun idOf(ready: LinkCheck.Ready): String? {
         val manifest = WebModuleManifest.parse(ready.manifestText) ?: return null
         return ready.base?.let { WebModuleManifest.idFor(it, manifest) } ?: LocalModule.idFor(manifest)
     }
 
-    /** takes a module added from a link or a zip away for good, its look, lyrics and files go with it */
+    /** takes a module added from a link, zip, or pack away for good, its look, lyrics and files go with it */
     fun remove(id: String) {
         val (module, origin) = modules.firstOrNull { it.first.info.id == id } ?: return
+        if (origin is ModuleOrigin.Pack) {
+            removePack(origin.packId)
+            return
+        }
         if (origin !is ModuleOrigin.Web && origin !is ModuleOrigin.File && origin !is ModuleOrigin.Code) return
+        graphStore.forget(id)
         val codeFolder = savedCodeModules().firstOrNull { it.optString("id") == id }?.optString("folder")
         scope.launch {
             SkinFiles.delete(context, id)
@@ -679,6 +981,7 @@ class ModuleRegistry @Inject constructor(
                     else -> putString(LocalModulesKey, JSONArray(savedLocalModules().filter { it.optString("id") != id }).toString())
                 }
                 remove("enabled_$id")
+                remove(LocalNetworkKey + id)
                 remove("script_warn_ack_$id")
                 remove("added_$id")
                 remove("installed_$id")
@@ -688,6 +991,7 @@ class ModuleRegistry @Inject constructor(
             context.getSharedPreferences(storageNameFor(id), Context.MODE_PRIVATE).edit { clear() }
             loaded = modules.filter { it.first.info.id != id }
         }
+        ModuleNetworkAccess.setPhonePort(id, null)
         refresh()
     }
 
@@ -702,31 +1006,73 @@ class ModuleRegistry @Inject constructor(
         (0 until array.length()).map { array.getJSONObject(it) }
     }.getOrDefault(emptyList())
 
+    // one saved code module started from its folder, null when it won't start or isn't allowed to
+    private fun loadSavedCode(saved: JSONObject, allowUnverified: Boolean): Pair<MochyModule, ModuleOrigin>? {
+        val loadedCode = CodeModules.load(context, saved.optString("folder"), allowUnverified) ?: return null
+        val manifest = saved.optString("manifest").takeIf { it.isNotBlank() }?.let(WebModuleManifest::parse)
+        val wrapped = CodeSkinModule.wrap(loadedCode.module, manifest, filesFor(loadedCode.module.info.id), CodeModules.nativeDir(context, loadedCode.folder))
+        return wrapped to ModuleOrigin.Code(saved.optString("file"), unverified = !loadedCode.verified)
+    }
+
+    // takes code signed by someone else out of the running list, or starts the saved ones again, to match the security & privacy switch
+    private fun matchUnverifiedCode(allowed: Boolean) {
+        // before the first load there's nothing running, and the load itself reads the switch
+        if (loaded == null) return
+        val changed = synchronized(this) {
+            if (allowed == unverifiedAllowed) return@synchronized false
+            unverifiedAllowed = allowed
+            val current = modules
+            val running = current.map { it.first.info.id }.toSet()
+            if (!allowed) {
+                val (gone, kept) = current.partition { (it.second as? ModuleOrigin.Code)?.unverified == true }
+                gone.forEach { closeCodeModule(it.first) }
+                loaded = kept
+                return@synchronized gone.isNotEmpty()
+            }
+            val back = savedCodeModules()
+                .filter { it.optString("id") !in running }
+                .mapNotNull { loadSavedCode(it, allowUnverified = true) }
+                .filter { (module, origin) ->
+                    val fits = (origin as ModuleOrigin.Code).unverified && module.info.id !in BuiltInIds && module.info.id !in running
+                    if (!fits) closeCodeModule(module)
+                    fits
+                }
+            back.forEach { (module, origin) ->
+                module.attach(hostFor(module, origin))
+                handValues(module)
+            }
+            loaded = current + back
+            back.isNotEmpty()
+        }
+        if (changed) refresh()
+    }
+
     // ---- loading --------------------------------------------------------------------------------
 
     private fun load(): List<Pair<MochyModule, ModuleOrigin>> {
-        val builtIn = listOf<MochyModule>(AppleMusicModule(), MonochromeModule(), JioSaavnModule(), SoundCloudModule()).map { it to ModuleOrigin.BuiltIn }
+        val builtIn = listOf<MochyModule>(MonochromeModule(), JioSaavnModule(), SoundCloudModule()).map { it to ModuleOrigin.BuiltIn }
         val apps = discover()
         val savedCode = savedCodeModules()
         CodeModules.tidy(context, savedCode.map { it.optString("folder") }.toSet())
-        val code = savedCode.mapNotNull { saved ->
-            runCatching {
-                CodeModules.load(context, saved.optString("folder"))?.let { loadedCode ->
-                    val manifest = saved.optString("manifest").takeIf { it.isNotBlank() }?.let(WebModuleManifest::parse)
-                    val wrapped = CodeSkinModule.wrap(loadedCode.module, manifest, filesFor(loadedCode.module.info.id), CodeModules.nativeDir(context, loadedCode.folder))
-                    wrapped to ModuleOrigin.Code(saved.optString("file"))
-                }
-            }.onFailure { Timber.tag(Tag).w(it, "Couldn't load a code module") }.getOrNull()
-        }
+        val allowUnverified = UnverifiedCode.isAllowed(context)
+        unverifiedAllowed = allowUnverified
+        // code signed by someone else goes in last with the community packs, so it never replaces anything
+        val (code, unverifiedCode) = savedCode.mapNotNull { loadSavedCode(it, allowUnverified) }
+            .partition { !(it.second as ModuleOrigin.Code).unverified }
         // sites that got in as modules before they were turned away; they never played a song, so they go
         val (sites, kept) = savedWebModules().partition { WebModuleManifest.isWebsite(it.optString("manifest")) }
         if (sites.isNotEmpty()) prefs.edit { putString(WebModulesKey, JSONArray(kept).toString()) }
         val web = kept.mapNotNull { saved ->
-            val base = saved.optString("base").takeIf { it.isNotBlank() && ModuleUrlGuard.isSafeRemoteUrl(it) } ?: return@mapNotNull null
+            val base = saved.optString("base").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val manifest = WebModuleManifest.parse(saved.optString("manifest")) ?: return@mapNotNull null
+            val id = WebModuleManifest.idFor(base, manifest)
+            val phonePort = ModuleUrlGuard.thisPhonePortOf(base)
+            ModuleNetworkAccess.setPhonePort(id, phonePort)
+            // one on this phone stays in the list while the switch is off, it just can't reach its server until it's back on
+            if (phonePort == null && !ModuleUrlGuard.isSafeRemoteUrl(base, reach = ModuleNetworkAccess.reachOf(id))) return@mapNotNull null
             // the look inside is parsed here, and a manifest written by someone else is not allowed to stop mochy from
             // opening: the module that fails is left out, the rest still load
-            runCatching { WebModule(base, manifest, context.resources, filesFor(WebModuleManifest.idFor(base, manifest))) to ModuleOrigin.Web(base) }
+            runCatching { WebModule(base, manifest, context.resources, filesFor(id)) to ModuleOrigin.Web(base) }
                 .onFailure { Timber.tag(Tag).w(it, "Couldn't build the web module at $base") }
                 .getOrNull()
         }
@@ -736,24 +1082,39 @@ class ModuleRegistry @Inject constructor(
                 .onFailure { Timber.tag(Tag).w(it, "Couldn't build a module from a file") }
                 .getOrNull()
         }
-        // a module app or a zip's code replaces the built-in module with its id, so a module can be updated on its own
-        val replacing = (apps + code).map { it.first.info.id }.toSet()
+        val loadedPacks = MochyPackManager.loadAll(context, prefs)
+        _installedPacks.value = MochyPackManager.savedPacks(prefs)
+        val packProviders = loadedPacks.flatMap { pack ->
+            val origin = ModuleOrigin.Pack(
+                packId = pack.info.packId,
+                packName = pack.info.name,
+                packSha256 = pack.info.packSha256,
+                official = pack.info.official,
+                iconPath = pack.info.iconPath,
+                preinstalled = pack.info.preinstalled,
+            )
+            pack.providers.map { it.module to origin }
+        }
+        // a community pack goes last and never replaces anything, or it could take over a module's id and read its saved logins
+        val (officialProviders, communityProviders) = packProviders.partition { (it.second as ModuleOrigin.Pack).official }
+        val community = communityProviders.filter { it.first.info.id !in BuiltInIds }
+        // a module app, code zip, or official .mochypck replaces a built-in module with its id
+        val replacing = (apps + code + officialProviders).map { it.first.info.id }.toSet()
         migrateMonochromeSwitch()
-        return (builtIn.filter { it.first.info.id !in replacing } + apps + code + web + local)
+        val unverified = unverifiedCode.filter { it.first.info.id !in BuiltInIds }
+        return (builtIn.filter { it.first.info.id !in replacing } + officialProviders + apps + code + web + local + community + unverified)
             .distinctBy { it.first.info.id }
-            .onEach { (module, _) ->
+            .onEach { (module, origin) ->
                 // a module that throws while attaching or taking its settings keeps its row, without the parts that failed
                 runCatching {
-                    module.attach(hostFor(module))
+                    module.attach(hostFor(module, origin))
                     handValues(module)
                 }.onFailure { Timber.tag(Tag).w(it, "Couldn't prepare ${module.info.id}") }
             }
     }
 
-    // the pictures and fonts a module's zip brought, when it came as one
     private fun filesFor(id: String): File? = SkinFiles.folderFor(context, id).takeIf { it.isDirectory }
 
-    // the folder a module keeps its own files in, the scripts or packs people add to it
     private fun folderFor(id: String): File {
         val root = File(context.filesDir, "module_data")
         return ModuleSanitizer.safeChild(root, ModuleSanitizer.safeSegment(id)) ?: File(root, "module")
@@ -761,7 +1122,6 @@ class ModuleRegistry @Inject constructor(
 
     private fun storageNameFor(id: String) = "module_${ModuleSanitizer.safeSegment(id)}"
 
-    /** monochrome used to be built into playback with its own switch; it carries over, once */
     private fun migrateMonochromeSwitch() {
         if (prefs.getBoolean("migrated_monochrome", false)) return
         val wasOn = runCatching { context.dataStore.get(EnableMonochromeBackendKey, false) }.getOrDefault(false)
@@ -771,12 +1131,27 @@ class ModuleRegistry @Inject constructor(
         }
     }
 
-    private fun hostFor(module: MochyModule) = object : ModuleHost {
+    private fun hostFor(module: MochyModule, origin: ModuleOrigin) = object : ModuleHost, LibExpose.Host {
+        override fun playlists(request: String): String {
+            if (origin !is ModuleOrigin.Pack || module !is BridgedModule || !module.supportsLibExpose) {
+                return LibExpose.UNAVAILABLE
+            }
+            // Never resolve a provider by a name supplied in an RPC.
+            return PlaylistGrants(context, origin, id).request(library, request) {
+                isEnabled(id) && loaded?.any { it.first === module && it.second == origin } == true
+            }
+        }
+
         private val id = module.info.id
         private val safeId = ModuleSanitizer.safeSegment(id)
         private val domain = "module:$safeId"
-        private val builtIn = id in BuiltInIds
+        // only packs signed with mochy's key are trusted like mochy's own modules; a community pack gets every guard a zip gets
+        private val official = origin is ModuleOrigin.Pack && origin.official
+        private val builtIn = id in BuiltInIds || official
         private val store = context.getSharedPreferences(storageNameFor(id), Context.MODE_PRIVATE)
+
+        // the app context opens every file, database and key mochy has, so a community pack never gets it
+        override val platformContext: Any? = if (official) context.applicationContext else null
 
         override val storage = object : ModuleStorage {
             override fun get(key: String): String? {
@@ -799,12 +1174,22 @@ class ModuleRegistry @Inject constructor(
             }
         }
 
+        // only mochy's own modules get a page opened in mochy's browser, a community one could use it to follow people around the web
+        override fun webCheck(check: WebCheck): String? =
+            if (builtIn) com.mochyy.mochymusic.modules.browser.WebCheckRunner.run(context, check) else null
+
+        override val userAgent: String get() = MochyUserAgent.value
+
+        override val waitMs: Long get() = ProviderWait.ms
+
+        // read on every call, so turning local network access off takes effect straight away
         override fun http(request: HttpRequest): HttpResponse {
             // the module's own switch is also what keeps its calls from going out
             check(id != SoundCloudModule.Id || isEnabled(SoundCloudModule.Id)) {
                 "SoundCloud is disabled"
             }
-            return ModuleUrlGuard.executeSandboxed(sandboxClient, id, request)
+            val reach = ModuleNetworkAccess.reachOf(id)
+            return ModuleUrlGuard.executeSandboxed(clientFor(reach), id, request, reach)
         }
 
         override fun log(message: String) {
@@ -814,7 +1199,6 @@ class ModuleRegistry @Inject constructor(
         override val folder: File by lazy { folderFor(id).also { it.mkdirs() } }
     }
 
-    /** module apps installed on the phone, signed like mochy and built for this api */
     @SuppressLint("QueryPermissionsNeeded")
     private fun discover(): List<Pair<MochyModule, ModuleOrigin>> = runCatching {
         val pm = context.packageManager
@@ -822,7 +1206,6 @@ class ModuleRegistry @Inject constructor(
             val service = info.serviceInfo ?: return@mapNotNull null
             val pkg = service.packageName
             val entry = service.metaData?.getString(EntryMetaKey) ?: return@mapNotNull null
-            // its code runs inside mochy, so only an app signed with mochy's own key is let in
             if (pm.checkSignatures(context.packageName, pkg) != PackageManager.SIGNATURE_MATCH) {
                 Timber.tag(Tag).w("Skipping module $pkg: not signed like Mochy")
                 return@mapNotNull null
@@ -854,13 +1237,15 @@ class ModuleRegistry @Inject constructor(
     }
 
     companion object {
-        private val BuiltInIds = setOf(AppleMusicModule.Id, MonochromeModule.Id, JioSaavnModule.Id)
+        private const val LocalNetworkKey = "local_network_"
+        private val BuiltInIds = setOf(MonochromeModule.Id, JioSaavnModule.Id, SoundCloudModule.Id)
         private const val Tag = "ModuleRegistry"
         private const val WebModulesKey = "web_modules"
         private const val LocalModulesKey = "local_modules"
         private const val CodeModulesKey = "code_modules"
         private const val ModuleOrderKey = "module_order"
         private const val PlayerPickKey = "player_pick"
+        private const val LockPickKey = "lock_pick"
         // a zip is only searched this far for its manifest, and a manifest bigger than this isn't one
         private const val MaxZipEntries = 200
         private const val MaxManifestBytes = 256 * 1024

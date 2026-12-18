@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DataSaverOn
@@ -73,7 +71,9 @@ import com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute
 import com.mochyy.mochymusic.ui.screens.settings.importsync.ImportSyncRoute
 import com.mochyy.mochymusic.ui.screens.settings.integrations.discord.DiscordRoute
 import com.mochyy.mochymusic.ui.screens.settings.integrations.scrobbleServiceRoute
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.PreferencesCache
 import com.mochyy.mochymusic.utils.dataStore
 import dagger.hilt.android.EntryPointAccessors
@@ -310,11 +310,26 @@ private val RecommendedOptions = listOf(
     ),
 )
 
+// last picked recommendations kept in memory so returning to settings renders immediately while the fresh check runs off main
+@Volatile
+private var cachedRecommendations: List<RecommendedSetting> = emptyList()
+
 // the tips that still apply, timely ones first, never two for the same page so the card stays varied
 internal fun pickRecommendations(context: Context, count: Int = 2): List<RecommendedSetting> {
     val state = RecommendationState.read(context)
     val (timely, rest) = RecommendedOptions.filter { it.applies(state) }.partition { it.timely(state) }
-    return (timely.shuffled() + rest.shuffled()).distinctBy { it.route }.take(count)
+    return (timely.shuffled() + rest.shuffled()).distinctBy { it.route }.take(count).also { cachedRecommendations = it }
+}
+
+// reads audio outputs and metered network off the main thread so opening settings never stalls on system binder ipc
+@Composable
+internal fun rememberRecommendations(context: Context, count: Int = 2): List<RecommendedSetting> {
+    val state = androidx.compose.runtime.produceState(initialValue = cachedRecommendations, key1 = context, key2 = count) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            pickRecommendations(context, count)
+        }
+    }
+    return state.value
 }
 
 @Composable

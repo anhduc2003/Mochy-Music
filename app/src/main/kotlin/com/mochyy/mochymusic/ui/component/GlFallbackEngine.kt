@@ -152,6 +152,7 @@ internal object GlFallbackEngine {
 
     private var compositeProgram = 0
     private var compLocSharp = -1
+    private var compLocMid = -1
     private var compLocBlur = -1
     private var compLocTint = -1
     private var compLocFoundation = -1
@@ -185,6 +186,17 @@ internal object GlFallbackEngine {
                 Timber.tag(Tag).w(t, "gles fallback render failed")
             }
         }
+    }
+
+    /** runs [block] after [delayMs] on the gl thread without requiring an active egl context (used to defer closing retired hardware buffers until renderthread finishes drawing) */
+    fun postDelayed(delayMs: Long, block: () -> Unit) {
+        ensureHandler().postDelayed({
+            try {
+                block()
+            } catch (t: Throwable) {
+                Timber.tag(Tag).w(t, "gles fallback deferred cleanup failed")
+            }
+        }, delayMs)
     }
 
     /** validates and pre-compiles [glsl] off the main thread, returning the compiler's first error line or null on success */
@@ -331,9 +343,25 @@ internal object GlFallbackEngine {
         return currentTex
     }
 
+    /** clears compiled shader programs when hidden in the background so idle gl memory shrinks */
+    fun trimMemory(releasePrograms: Boolean) {
+        if (!releasePrograms || !initAttempted) return
+        val h = synchronized(this) { handler } ?: return
+        h.post {
+            if (!ready) return@post
+            makeDummyCurrent()
+            if (programCache.isNotEmpty()) {
+                programCache.values.forEach { if (it.id != 0) GLES30.glDeleteProgram(it.id) }
+                programCache.clear()
+            }
+            GLES30.glFlush()
+        }
+    }
+
     /** runs a blur-only frosted/progressive glass composite directly to the bound default egl surface */
     internal fun drawBlurComposite(
         sharpTex: Int,
+        midTex: Int,
         blurredTex: Int,
         outW: Int,
         outH: Int,
@@ -349,6 +377,9 @@ internal object GlFallbackEngine {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, blurredTex)
         GLES30.glUniform1i(compLocBlur, 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, midTex)
+        GLES30.glUniform1i(compLocMid, 2)
         setColorVec4(compLocTint, params.tintArgb)
         setColorVec4(compLocFoundation, params.foundationArgb)
         setColorVec4(compLocWash, params.washArgb)
@@ -520,6 +551,7 @@ internal object GlFallbackEngine {
         kawaseUpLocOff = GLES30.glGetUniformLocation(up.id, "uOffset")
         compositeProgram = comp.id
         compLocSharp = GLES30.glGetUniformLocation(comp.id, "uSharpTex")
+        compLocMid = GLES30.glGetUniformLocation(comp.id, "uMidTex")
         compLocBlur = GLES30.glGetUniformLocation(comp.id, "uBlurTex")
         compLocTint = GLES30.glGetUniformLocation(comp.id, "uTint")
         compLocFoundation = GLES30.glGetUniformLocation(comp.id, "uFoundation")
@@ -681,6 +713,7 @@ void main() {
 precision mediump float;
 in vec2 vUv;
 uniform sampler2D uSharpTex;
+uniform sampler2D uMidTex;
 uniform sampler2D uBlurTex;
 uniform vec4 uTint;
 uniform vec4 uFoundation;
@@ -698,7 +731,11 @@ void main() {
     if (uProgDir == 1 || uProgDir == 2) {
         float along = (uProgDir == 1) ? down : vUv.y;
         float t = clamp(along / max(uProgRamp, 0.01), 0.0, 1.0);
-        c = mix(texture(uSharpTex, vUv), blurC, t * t);
+        float w = t * t;
+        vec4 midC = texture(uMidTex, vUv);
+        c = (w < 0.45)
+            ? mix(texture(uSharpTex, vUv), midC, w / 0.45)
+            : mix(midC, blurC, (w - 0.45) / 0.55);
     }
     if (uFoundation.a > 0.001) {
         vec4 f = vec4(uFoundation.rgb * uFoundation.a, uFoundation.a);
@@ -818,10 +855,11 @@ internal class GlOutputTarget {
 
     val usesHardwareBuffer: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-    fun ensureSize(width: Int, height: Int): Boolean {
+    fun ensureSize(width: Int, height: Int, onBeforeResize: (() -> Unit)? = null): Boolean {
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         if (w == curW && h == curH && eglSurface != EGL14.EGL_NO_SURFACE) return true
+        onBeforeResize?.invoke()
         release()
         curW = w
         curH = h
@@ -890,15 +928,22 @@ internal class GlOutputTarget {
     fun release() {
         GlFallbackEngine.destroySurface(eglSurface)
         eglSurface = EGL14.EGL_NO_SURFACE
-        runCatching { retiringImage?.close() }
-        runCatching { displayedImage?.close() }
+        val oldRetiring = retiringImage
+        val oldDisplayed = displayedImage
+        val oldReader = reader
         retiringImage = null
         displayedImage = null
-        runCatching { reader?.close() }
         reader = null
+        if (oldRetiring != null || oldDisplayed != null || oldReader != null) {
+            // defer closing hardware buffers until RenderThread finishes any in-flight frame that sampled them
+            GlFallbackEngine.postDelayed(120L) {
+                runCatching { oldRetiring?.close() }
+                runCatching { oldDisplayed?.close() }
+                runCatching { oldReader?.close() }
+            }
+        }
         readBuf = null
-        swA?.recycle()
-        swB?.recycle()
+        // leave software bitmaps for GC instead of recycling synchronously while the UI thread may still draw them
         swA = null
         swB = null
         curW = 0

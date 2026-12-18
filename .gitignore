@@ -51,14 +51,19 @@ transcript_*.txt
 docs/*
 !docs/index.html
 !docs/download.html
+!docs/download-desktop.html
 !docs/changelog.html
 !docs/.nojekyll
 !docs/CNAME
+!docs/robots.txt
+!docs/sitemap.xml
 !docs/assets/
 !docs/wiki/
 !docs/modules/
 # release notes the release workflow reads as docs/releases/<tag>.md
 !docs/releases/
+!docs/.well-known/
+!docs/privacy.html
 
 # Logs, crash dumps & API response dumps
 *.log
@@ -102,3 +107,4 @@ app/keystore/persistent-debug.keystore
 output-metadata.json
 vcs.xml
 lint/
+/graphify-out/

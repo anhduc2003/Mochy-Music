@@ -24,11 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.component.damageBoundary
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +74,8 @@ import com.mochyy.mochymusic.ui.screens.audiolab.rememberLabTime
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen
 import com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld
 import com.mochyy.mochymusic.ui.screens.audiolab.trackOnScreen
+import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlinx.coroutines.delay
@@ -93,9 +94,11 @@ private val PreviewTile = Brush.linearGradient(listOf(Color(0xFF6BD9C4), Color(0
 @Composable
 internal fun BlurPreview() {
     val glass = remember { GlassState() }
-    Box(Modifier.fillMaxSize().damageBoundary()) {
+    val onScreen = rememberOnScreen()
+    val held = rememberPicturesHeld(onScreen)
+    Box(Modifier.fillMaxSize().trackOnScreen(onScreen).damageBoundary()) {
         // only the page sits in the glass root, the bars are its siblings so they never capture themselves
-        Box(Modifier.fillMaxSize().glassRoot(glass)) { BlurPreviewPage() }
+        Box(Modifier.fillMaxSize().glassRoot(glass, isActive = { !held.value })) { BlurPreviewPage() }
         ProgressiveGlassBackground(
             state = glass,
             maxBlurRadius = { 24f },
@@ -103,6 +106,7 @@ internal fun BlurPreview() {
             tint = Color.Black.copy(alpha = 0.12f),
             direction = BlurDirection.BottomToTop,
             steps = 3,
+            obscured = { held.value },
             modifier = Modifier.fillMaxWidth().height(40.dp),
         )
         Row(
@@ -124,6 +128,7 @@ internal fun BlurPreview() {
                 blurRadius = { GlassChromeBlurRadius },
                 tint = GlassChromeColor.copy(alpha = 0.45f),
                 shape = RoundedCornerShape(50),
+                obscured = { held.value },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -143,12 +148,21 @@ private fun BlurPreviewPage() {
         )
         var y = 78.dp.toPx()
         repeat(4) { row ->
-            drawRoundRect(
-                brush = if (row == 3) PreviewTile else Brush.linearGradient(listOf(Bone, Bone)),
-                topLeft = Offset(side, y),
-                size = androidx.compose.ui.geometry.Size(14.dp.toPx(), 14.dp.toPx()),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
-            )
+            if (row == 3) {
+                drawRoundRect(
+                    brush = PreviewTile,
+                    topLeft = Offset(side, y),
+                    size = androidx.compose.ui.geometry.Size(14.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+                )
+            } else {
+                drawRoundRect(
+                    color = Bone,
+                    topLeft = Offset(side, y),
+                    size = androidx.compose.ui.geometry.Size(14.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+                )
+            }
             drawRoundRect(
                 color = Ink.copy(alpha = 0.6f),
                 topLeft = Offset(side + 19.dp.toPx(), y + 2.dp.toPx()),
@@ -278,13 +292,13 @@ internal fun LyricsStylePreview(style: LyricsMotionStyle) {
     val (translate) = rememberPreference(com.mochyy.mochymusic.constants.TranslateLyricsKey, defaultValue = false)
     val sampleTranslation = stringResource(R.string.customise_lyrics_preview_translation)
     val heights = remember { mutableStateListOf(0, 0, 0) }
-    val scroll by animateFloatAsState(
+    val scroll = animateFloatAsState(
         targetValue = heights.take(current).sum().toFloat(),
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
         label = "lyricsPreviewScroll",
     )
 
-    Box(Modifier.fillMaxSize().trackOnScreen(onScreen)) {
+    Box(Modifier.fillMaxSize().trackOnScreen(onScreen).damageBoundary()) {
         Box(
             Modifier
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -293,7 +307,7 @@ internal fun LyricsStylePreview(style: LyricsMotionStyle) {
                     scaleX = LyricsPreviewScale
                     scaleY = LyricsPreviewScale
                     transformOrigin = TransformOrigin(0f, 0f)
-                    translationY = 16.dp.toPx() - scroll * LyricsPreviewScale
+                    translationY = 16.dp.toPx() - scroll.value * LyricsPreviewScale
                 },
         ) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -335,7 +349,7 @@ internal fun LyricsStylePreview(style: LyricsMotionStyle) {
 // a tiny open player with the phone's clock and icons along its top, sliding away when the top bar is off
 @Composable
 internal fun StatusBarPreview(shown: Boolean) {
-    val visible by animateFloatAsState(if (shown) 1f else 0f, tween(260), label = "statusBarPreview")
+    val visible = animateFloatAsState(if (shown) 1f else 0f, tween(260), label = "statusBarPreview")
     Column(Modifier.fillMaxSize()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -344,8 +358,9 @@ internal fun StatusBarPreview(shown: Boolean) {
                 .height(22.dp)
                 .padding(horizontal = 10.dp)
                 .graphicsLayer {
-                    alpha = visible
-                    translationY = -(1f - visible) * 8.dp.toPx()
+                    val v = visible.value
+                    alpha = v
+                    translationY = -(1f - v) * 8.dp.toPx()
                 },
         ) {
             Bar(18.dp, 5.dp)
@@ -369,7 +384,7 @@ internal fun StatusBarPreview(shown: Boolean) {
 // a tiny open player with the phone's recents, home and back buttons along its foot, sinking away when the bottom bar is off
 @Composable
 internal fun NavBarPreview(shown: Boolean) {
-    val visible by animateFloatAsState(if (shown) 1f else 0f, tween(260), label = "navBarPreview")
+    val visible = animateFloatAsState(if (shown) 1f else 0f, tween(260), label = "navBarPreview")
     Spacer(
         Modifier
             .fillMaxSize()
@@ -394,7 +409,7 @@ internal fun NavBarPreview(shown: Boolean) {
                 onDrawBehind {
                     drawRect(NavPreviewScreen)
                     // read here, so the slide only redraws
-                    val shownBy = visible
+                    val shownBy = visible.value
                     if (shownBy == 0f) return@onDrawBehind
                     translate(top = size.height - stripHeight - lip + (1f - shownBy) * 8.dp.toPx()) {
                         drawRect(strip, size = Size(size.width, stripHeight), alpha = shownBy)

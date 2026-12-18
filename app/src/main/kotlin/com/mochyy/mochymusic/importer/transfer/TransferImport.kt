@@ -6,9 +6,12 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.provider.MediaStore
+import com.mochyy.mochymusic.db.AllMigrations
 import com.mochyy.mochymusic.db.MusicDatabaseVersion
-import com.mochyy.mochymusic.db.hasMigrationPath
 import com.mochyy.mochymusic.playback.StoragePlaces
 import com.mochyy.mochymusic.playback.StoredKind
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,65 +51,145 @@ class TransferImporter @Inject constructor(
 
     private fun unpackAndConvert(source: Uri, onProgress: (Float) -> Unit): TransferManifest {
         val manifest = readManifest(source)
-        val needed = manifest.bytes + SpareBytes
-        // if downloads are already kept on an SD card (or phone storage lacks room while a mounted SD card has plenty),
-        // stage downloaded songs directly onto that SD card instead of forcing everything through internal storage
-        val externalDownloadsRoot = chooseDownloadsRoot(needed)
+        val declaredBytes = manifest.bytes.coerceAtLeast(0L)
+        val headroom = (declaredBytes / 10L).coerceIn(MinSpareBytes, MaxSpareBytes)
+        val needed = declaredBytes + headroom
+
+        // Remove any leftover staging from a previous interrupted import BEFORE checking free space
+        TransferRestore.stagingDir(context).deleteRecursively()
+        StoragePlaces.sdCards(context).forEach { File(it.root, TransferRestore.DownloadsStagingName).deleteRecursively() }
+
+        // if downloads are already kept on an sd card or phone storage lacks room while a mounted sd card has plenty, stage downloaded songs directly onto that sd card instead of forcing everything through internal storage
+        var externalDownloadsRoot = chooseDownloadsRoot(needed)
+        if (externalDownloadsRoot == null && isTightOnInternalSpace(needed)) {
+            reclaimSpaceForImport(source, needed)
+            externalDownloadsRoot = chooseDownloadsRoot(needed)
+        }
         val downloadsStage = externalDownloadsRoot?.let { File(it, TransferRestore.DownloadsStagingName) }
-        if (externalDownloadsRoot == null && context.dataDir.usableSpace < needed) {
+        val internalAvail = internalAvailableBytes()
+        // only reject upfront when Android reports a positive free-space figure that is genuinely smaller than needed; if the ROM returns 0/unknown (or huge 1TB+ statvfs quirk), proceed and rely on real ENOSPC
+        if (externalDownloadsRoot == null && internalAvail in 1L until needed) {
+            val needMb = ((needed + 999_999L) / 1_000_000L).coerceAtLeast(1L)
             throw TransferException("Không đủ dung lượng trống. Mochy cần khoảng ${needed / 1_000_000} MB để nhập dữ liệu này.")
         }
-        if (externalDownloadsRoot != null && context.dataDir.usableSpace < SpareBytes) {
-            throw TransferException("Không đủ dung lượng trống trên điện thoại cho cơ sở dữ liệu thư viện.")
+        val dbNeeded = MinSpareBytes
+        if (externalDownloadsRoot != null && isTightOnInternalSpace(dbNeeded)) {
+            reclaimSpaceForImport(source, dbNeeded)
+        }
+        val dbAvail = internalAvailableBytes()
+        if (externalDownloadsRoot != null && dbAvail in 1L until dbNeeded) {
+            throw TransferException("Không đủ dung lượng trống. Mochy cần khoảng ${needed / 1_000_000} MB để nhập dữ liệu này.")
         }
 
         val staging = TransferRestore.stagingDir(context).apply { deleteRecursively(); mkdirs() }
         downloadsStage?.apply { deleteRecursively(); mkdirs() }
         try {
             unpack(source, staging, downloadsStage, total = manifest.bytes, onProgress)
-
-            val library = File(staging, TransferArchive.LibraryEntry)
-            if (!library.exists()) {
-                throw TransferException("Tệp xuất này không chứa thư viện nhạc. Hãy xuất lại từ ứng dụng cũ.")
-            }
-
-            val moveToHere = pathMover(manifest)
-            val missingLocal = convertLibrary(library, File(staging, TransferArchive.LocalSongsEntry), moveToHere)
-            rewriteSettings(File(staging, TransferArchive.SettingsEntry), moveToHere)
-            File(staging, TransferArchive.PrefsPrefix).listFiles().orEmpty().forEach { prefs ->
-                if (prefs.name.removeSuffix(".json") in TransferArchive.PrefsToCarry) rewriteSettings(prefs, moveToHere) else prefs.delete()
-            }
-
-            val hasStagedExternalDownloads = downloadsStage != null && downloadsStage.listFiles()?.isNotEmpty() == true
-            if (!hasStagedExternalDownloads) downloadsStage?.deleteRecursively()
-
-            // written last: without it the next start throws the half-made folder away instead of using it
-            File(staging, TransferRestore.ReadyMarker).writeText(
-                JSONObject()
-                    .put("songs", manifest.songs)
-                    .put("playlists", manifest.playlists)
-                    .put("missingLocal", missingLocal)
-                    .apply {
-                        if (hasStagedExternalDownloads) {
-                            put("downloadsRoot", externalDownloadsRoot.path)
-                        }
-                    }
-                    .toString()
-            )
-            onProgress(1f)
-            return manifest
-        } catch (error: Throwable) {
-            // anything that fails after the songs were staged — a broken library, a conversion that threw — leaves the
-            // card holding gigabytes that no start will ever clean up, and the space a retry needs
+        } catch (e: Throwable) {
             downloadsStage?.deleteRecursively()
-            throw error
+            throw e
+        }
+
+        val library = File(staging, TransferArchive.LibraryEntry)
+        if (!library.exists()) {
+            downloadsStage?.deleteRecursively()
+            throw TransferException("Không đủ dung lượng trống. Mochy cần khoảng ${needed / 1_000_000} MB để nhập dữ liệu này.")
+        }
+
+        val moveToHere = pathMover(manifest)
+        val missingLocal = convertLibrary(library, File(staging, TransferArchive.LocalSongsEntry), moveToHere)
+        rewriteSettings(File(staging, TransferArchive.SettingsEntry), moveToHere)
+        File(staging, TransferArchive.PrefsPrefix).listFiles().orEmpty().forEach { prefs ->
+            if (prefs.name.removeSuffix(".json") in TransferArchive.PrefsToCarry) rewriteSettings(prefs, moveToHere) else prefs.delete()
+        }
+
+        val hasStagedExternalDownloads = downloadsStage != null && downloadsStage.listFiles()?.isNotEmpty() == true
+        if (!hasStagedExternalDownloads) downloadsStage?.deleteRecursively()
+
+        // written last: without it the next start throws the half-made folder away instead of using it
+        File(staging, TransferRestore.ReadyMarker).writeText(
+            JSONObject()
+                .put("songs", manifest.songs)
+                .put("playlists", manifest.playlists)
+                .put("missingLocal", missingLocal)
+                .apply {
+                    if (hasStagedExternalDownloads) {
+                        put("downloadsRoot", externalDownloadsRoot.path)
+                    }
+                }
+                .toString()
+        )
+        onProgress(1f)
+        return manifest
+    }
+
+    // reads internal free bytes across StatFs, File.usableSpace, and StorageManager.getAllocatableBytes so OEM statvfs quirks, 1TB+ partitions, or unpurged system caches never falsely report storage full
+    private fun rawInternalFreeBytes(): Long {
+        val filesDir = context.filesDir.apply { if (!exists()) runCatching { mkdirs() } }
+        val fromFiles = runCatching { filesDir.usableSpace }.getOrDefault(0L).coerceAtLeast(0L)
+        val fromData = runCatching { context.dataDir.usableSpace }.getOrDefault(0L).coerceAtLeast(0L)
+        val fromStatFsFiles = runCatching { StatFs(filesDir.path).availableBytes }.getOrDefault(0L).coerceAtLeast(0L)
+        val fromStatFsData = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrDefault(0L).coerceAtLeast(0L)
+        return maxOf(fromFiles, fromData, fromStatFsFiles, fromStatFsData)
+    }
+
+    private fun internalAvailableBytes(): Long {
+        val raw = rawInternalFreeBytes()
+        val allocatable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val sm = context.getSystemService(StorageManager::class.java) ?: return@runCatching 0L
+                val filesDir = context.filesDir.apply { if (!exists()) runCatching { mkdirs() } }
+                sm.getAllocatableBytes(sm.getUuidForPath(filesDir))
+            }.getOrDefault(0L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return maxOf(raw, allocatable)
+    }
+
+    private fun isTightOnInternalSpace(neededBytes: Long): Boolean {
+        val raw = rawInternalFreeBytes()
+        return raw in 1L until neededBytes
+    }
+
+    // clears disposable app caches (without deleting the picked import zip) and asks Android to reclaim cached bytes when tight on internal space
+    private fun reclaimSpaceForImport(source: Uri, neededBytes: Long) {
+        val keepPath = if (source.scheme == "file") runCatching { source.path?.let { File(it).canonicalPath } }.getOrNull() else null
+        fun clearDirPreservingSource(dir: File) {
+            if (!dir.exists()) return
+            dir.listFiles().orEmpty().forEach { child ->
+                val canon = runCatching { child.canonicalPath }.getOrNull()
+                if (keepPath != null && (canon == keepPath || keepPath.startsWith("$canon${File.separator}"))) {
+                    if (child.isDirectory) clearDirPreservingSource(child)
+                } else {
+                    runCatching { child.deleteRecursively() }
+                }
+            }
+        }
+        clearDirPreservingSource(context.cacheDir)
+        context.externalCacheDir?.let { clearDirPreservingSource(it) }
+        if (isTightOnInternalSpace(neededBytes)) {
+            // streaming cache is disposable and automatically rebuilt during playback
+            runCatching { StoragePlaces.dir(context, StoredKind.SongCache).deleteRecursively() }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isTightOnInternalSpace(neededBytes)) {
+            runCatching {
+                val sm = context.getSystemService(StorageManager::class.java) ?: return@runCatching
+                val filesDir = context.filesDir.apply { if (!exists()) runCatching { mkdirs() } }
+                val uuid = sm.getUuidForPath(filesDir)
+                val allocatable = sm.getAllocatableBytes(uuid)
+                if (allocatable >= neededBytes) {
+                    sm.allocateBytes(uuid, neededBytes)
+                }
+            }
         }
     }
 
     private fun chooseDownloadsRoot(neededBytes: Long): File? {
         val current = StoragePlaces.placeOf(context, StoredKind.Downloads)
         if (!current.isPhone && current.free >= neededBytes) return current.root
-        if (context.dataDir.usableSpace >= neededBytes) return null
+        val internalAvail = internalAvailableBytes()
+        if (internalAvail <= 0L || internalAvail >= neededBytes) return null
         return StoragePlaces.sdCards(context).firstOrNull { it.free >= neededBytes }?.root
     }
 
@@ -120,11 +203,11 @@ class TransferImporter @Inject constructor(
         }
         val manifest = TransferManifest.fromJson(json) ?: throw NotAnExport()
         if (manifest.formatVersion > TransferArchive.FormatVersion || manifest.databaseVersion > MusicDatabaseVersion) {
-            throw TransferException("Tệp xuất này được tạo từ phiên bản Mochy mới hơn. Hãy cập nhật Mochy rồi nhập lại.")
+            throw TransferException("Bản xuất này đến từ một Mochy mới hơn. Hãy cập nhật Mochy trước rồi nhập lại.")
         }
         // without a path room would fall back to an empty library, so refuse before touching anything
         if (!hasMigrationPath(manifest.databaseVersion, MusicDatabaseVersion)) {
-            throw TransferException("Tệp xuất này quá cũ để Mochy đọc. Hãy cập nhật ứng dụng cũ, xuất lại rồi nhập tệp mới.")
+            throw TransferException("Bản xuất này quá cũ để Mochy đọc. Hãy cập nhật ứng dụng cũ, xuất lại rồi nhập bản đó.")
         }
         return manifest
     }
@@ -180,7 +263,7 @@ class TransferImporter @Inject constructor(
                             throw TransferException("Tệp xuất này có một tệp cài đặt quá lớn.")
                         }
                         if (copied > maxTotalBytes) {
-                            throw TransferException("Tệp xuất này giải nén ra lớn hơn dung lượng nó khai báo.")
+                            throw TransferException("Tệp xuất này có một tệp cài đặt quá lớn.")
                         }
                         out.write(buffer, 0, read)
                         if (total > 0) {
@@ -326,9 +409,12 @@ class TransferImporter @Inject constructor(
     }
 
     private fun Result<TransferManifest>.friendly(): Result<TransferManifest> = recoverCatching { error ->
-        throw when (error) {
-            is TransferException -> error
-            is NotAnExport -> TransferException("Đây không phải tệp xuất của Mochy. Hãy chọn tệp .zip đã xuất từ ứng dụng cũ.")
+        val noSpace = generateSequence(error) { it.cause }
+            .any { it.message?.contains("ENOSPC", ignoreCase = true) == true || it.message?.contains("No space left", ignoreCase = true) == true }
+        throw when {
+            error is TransferException -> error
+            error is NotAnExport -> TransferException("That isn't a Mochy export. Pick the .zip you exported from your old app.")
+            noSpace -> TransferException("Not enough free space to finish importing this backup.", error)
             else -> TransferException("Không thể nhập tệp đó. Hãy kiểm tra dung lượng trống rồi thử lại.", error)
         }
     }
@@ -340,8 +426,20 @@ class TransferImporter @Inject constructor(
     }
 
     companion object {
-        private const val SpareBytes = 64L * 1024 * 1024
+        private const val MinSpareBytes = 8L * 1024 * 1024
+        private const val MaxSpareBytes = 32L * 1024 * 1024
         private const val MaxManifestBytes = 2 * 1024 * 1024
         private const val MaxJsonEntryBytes = 16L * 1024 * 1024
+
+        /** true when room can walk the old database up to this version without wiping it, picking migrations the way room does */
+        fun hasMigrationPath(from: Int, to: Int): Boolean {
+            if (from == to) return true
+            if (from <= 0 || from > to) return false
+            var at = from
+            while (at < to) {
+                at = AllMigrations.filter { it.startVersion == at && it.endVersion <= to }.maxOfOrNull { it.endVersion } ?: return false
+            }
+            return true
+        }
     }
 }

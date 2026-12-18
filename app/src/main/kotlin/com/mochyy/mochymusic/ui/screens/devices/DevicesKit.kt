@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -49,7 +47,10 @@ import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
+import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.squarable
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -65,23 +66,33 @@ interface DevicesEntryPoint {
     fun phonePairing(): PhonePairing
 }
 
-// the phone's link to its devices, its remote and its own pairing code, for sheets that live outside hilt's view models
+// lazily resolves link singletons so opening settings or player never starts the phone link accept thread until needed
 @Immutable
-class DevicesLink(val host: PhoneLinkHost, val remote: RemoteControl, val pairing: PhonePairing)
+class DevicesLink(
+    private val appContext: android.content.Context,
+    private val entry: DevicesEntryPoint,
+) {
+    val host: PhoneLinkHost get() = entry.phoneLinkHost()
+    val remote: RemoteControl get() = entry.remoteControl()
+    val pairing: PhonePairing get() = entry.phonePairing()
+
+    val isActive: Boolean get() = PhoneLinkHost.instantiated.value || PhoneLinkHost.hasPairedDevices(appContext)
+    val hostOrNull: PhoneLinkHost? get() = if (isActive) entry.phoneLinkHost() else null
+    val remoteOrNull: RemoteControl? get() = if (isActive) entry.remoteControl() else null
+}
 
 @Composable
 fun rememberDevicesLink(): DevicesLink {
     val context = LocalContext.current.applicationContext
-    return remember {
-        val entry = EntryPointAccessors.fromApplication(context, DevicesEntryPoint::class.java)
-        DevicesLink(entry.phoneLinkHost(), entry.remoteControl(), entry.phonePairing())
+    return remember(context) {
+        DevicesLink(context, EntryPointAccessors.fromApplication(context, DevicesEntryPoint::class.java))
     }
 }
 
 internal val Muted = Color.White.copy(alpha = 0.6f)
 internal val Faint = Color.White.copy(alpha = 0.1f)
 internal val LiveGreen = Color(0xFF5BD68A)
-internal val CardShape = RoundedCornerShape(22.dp)
+internal val CardShape by squarable { RoundedCornerShape(22.dp) }
 
 internal val DeviceKind.icon: ImageVector
     get() = when (this) {

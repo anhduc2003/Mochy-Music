@@ -34,7 +34,7 @@ import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.BlurDirection
 import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import com.mochyy.mochymusic.ui.component.rememberProgressiveBlur
-import com.mochyy.mochymusic.ui.component.rememberCoverBlurAvailable
+import com.mochyy.mochymusic.ui.component.rememberGlassBlurAvailable
 import com.mochyy.mochymusic.ui.player.models.TrackInfo
 import com.mochyy.mochymusic.ui.theme.PlayerColorExtractor
 import kotlinx.coroutines.Dispatchers
@@ -54,54 +54,43 @@ fun SeamBlur(
     noBlur: Boolean = false,
 ) {
     if (trackInfo.thumbnailUrl == null) return
+    if (com.mochyy.mochymusic.ui.theme.LookTheme.noBlur || com.mochyy.mochymusic.ui.theme.LookTheme.noCoverTint) return
 
     val shouldExist by remember { derivedStateOf { progressProvider() > 0f } }
     if (!shouldExist) return
 
     val context = LocalContext.current
-    // Without blur the glass below has nothing to draw, yet still ran its mask effect (and an
-    // offscreen layer below Android 12). The cover fades its own bottom edge instead then.
-    val blurAvailable = rememberCoverBlurAvailable() && !noBlur
+    // live glass blur works on android 10+ (native on 12+, gpu dual-kawase on 10-11)
+    val blurAvailable = rememberGlassBlurAvailable() && !noBlur
 
     val lowQuality = com.mochyy.mochymusic.ui.component.LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.LOW
 
     val bandTop = maxHeight * 0.52f
     val bandBottom = maxHeight * 0.74f
 
-    var scrimColor by remember(trackInfo.mediaId) { mutableStateOf(Color.Black) }
+    var scrimColor by remember(trackInfo.mediaId, trackInfo.thumbnailUrl) {
+        mutableStateOf(
+            trackInfo.thumbnailUrl?.let { url ->
+                SeamScrimCache.get(url)
+                    ?: com.mochyy.mochymusic.ui.theme.ArtworkPaletteRepository.cached(url)?.gradientColors(Color.Black)?.getOrNull(1)
+            } ?: Color.Black
+        )
+    }
     LaunchedEffect(trackInfo.mediaId, trackInfo.thumbnailUrl) {
         val url = trackInfo.thumbnailUrl ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            try {
-                val request = ImageRequest.Builder(context)
-                    .data(url)
-                    .size(100, 100)
-                    .allowHardware(false)
-                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
-                    .build()
-                val bitmap = context.imageLoader.execute(request).image?.toBitmap()
-                if (bitmap != null) {
-                    val palette = withContext(Dispatchers.Default) {
-                        Palette.from(bitmap)
-                            .maximumColorCount(8)
-                            .resizeBitmapArea(100 * 100)
-                            .generate()
-                    }
-                    val colors = PlayerColorExtractor.extractGradientColors(
-                        palette = palette,
-                        fallbackColor = android.graphics.Color.BLACK,
-                    )
-                    scrimColor = colors.getOrNull(1) ?: Color.Black
-                }
-            } catch (_: Exception) {
-            }
+        SeamScrimCache.get(url)?.let {
+            scrimColor = it
+            return@LaunchedEffect
         }
+        val picked = com.mochyy.mochymusic.ui.theme.ArtworkPaletteRepository
+            .load(context, url)
+            ?.gradientColors(Color.Black)
+            ?.getOrNull(1) ?: return@LaunchedEffect
+        SeamScrimCache.put(url, picked)
+        scrimColor = picked
     }
 
-    // The band is invisible (alpha 0) for the first half of every open and close, and whenever a
-    // page is up - but its three layers (the fade, the masked blur and the blur itself) were still
-    // drawn then, blur passes and all. Only draw it while it can show. The colour above stays
-    // composed either way, so it isn't extracted again each time the band comes back.
+    // the band is invisible for the first half of every open and close and whenever a page is up, but its three layers were still drawn then blur passes and all, so only draw it while it can show, the colour above stays composed so it isn't extracted again each time the band comes back
     val drawn by remember { derivedStateOf { progressProvider() > 0.5f && fadeProvider() > 0f } }
     if (!drawn) return
 
@@ -118,10 +107,10 @@ fun SeamBlur(
     ) {
         if (blurAvailable && rememberProgressiveBlur()) ProgressiveGlassBackground(
             state = glassState,
-            // low quality is a stack of steps whose first ones are barely blurred: more, stronger steps so it reads as tall as the smooth one
-            maxBlurRadius = { if (lowQuality) 90f else 60f },
+            // keep low quality lighter than high instead of stacking 8 heavy passes on android 12
+            maxBlurRadius = { 60f },
             direction = BlurDirection.TopToBottom,
-            steps = if (lowQuality) 8 else 5,
+            steps = if (lowQuality) 3 else 5,
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
@@ -129,31 +118,35 @@ fun SeamBlur(
             state = glassState,
             blurRadius = { 130f },
             tileMode = android.graphics.Shader.TileMode.CLAMP,
-            // Faded top and bottom by the blur effect itself, rather than by DstIn-ing a gradient
-            // over the glass in an offscreen layer of its own.
+            // faded top and bottom by the blur effect itself rather than by dst in a gradient over the glass in an offscreen layer of its own
             mask = SeamMask,
+            fallbackMaskMode = 1,
+            fallbackMaskParam = 0.25f,
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
         )
 
+        val seamScrimBrush = remember(scrimColor) {
+            Brush.verticalGradient(
+                colorStops = Array(17) { i ->
+                    val t = i / 16f
+                    val tri = 1f - kotlin.math.abs(t * 2f - 1f)
+                    val eased = tri * tri * tri * (tri * (tri * 6f - 15f) + 10f)
+                    t to scrimColor.copy(alpha = 0.38f * eased)
+                }
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(bandBottom - bandTop)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = Array(17) { i ->
-                            val t = i / 16f
-                            val tri = 1f - kotlin.math.abs(t * 2f - 1f)
-                            val eased = tri * tri * tri * (tri * (tri * 6f - 15f) + 10f)
-                            t to scrimColor.copy(alpha = 0.38f * eased)
-                        }
-                    )
-                )
+                .background(seamScrimBrush)
         )
     }
 }
+
+private val SeamScrimCache = android.util.LruCache<String, Color>(32)
 
 private val SeamMask = Brush.verticalGradient(
     0f to Color.Transparent,
