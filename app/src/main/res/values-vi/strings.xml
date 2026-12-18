@@ -458,4 +458,10 @@
     <string name="mixit_clear_all">Đặt lại toàn bộ %1$d chuyển bài tuỳ chỉnh</string>
     <string name="mixit_clear_all_confirm">Chạm lần nữa để đặt lại toàn bộ %1$d chuyển bài tuỳ chỉnh</string>
     <string name="mixit_need_two_songs">Thêm ít nhất 2 bài để tuỳ chỉnh chuyển bài</string>
+    <string name="playlist_sync_failed">Không kết nối được tới YouTube để đồng bộ danh sách phát này. Bài hát của bạn vẫn còn đây, hãy thử lại sau ít phút.</string>
+    <string name="error_provider_refused">%1$s đã từ chối bài hát này. Nếu vẫn tiếp diễn, hãy đăng xuất khỏi %1$s rồi đăng nhập lại.</string>
+    <string name="error_no_stream_signed_in">%1$s không gửi bài hát này. Nếu vẫn tiếp diễn, hãy đăng xuất khỏi tài khoản ở đó rồi đăng nhập lại.</string>
+    <string name="error_no_stream_from">%1$s không gửi bài hát này. Hãy thử lại sau một chút.</string>
+    <string name="error_stream_unavailable_song_title">Không phát được “%1$s”</string>
+    <string name="settings_section_streaming">Bộ phân giải liên kết phát trực tuyến</string>
 </resources>

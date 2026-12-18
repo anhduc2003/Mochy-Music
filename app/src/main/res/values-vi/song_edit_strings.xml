@@ -65,4 +65,5 @@
     <string name="song_edit_video">Video</string>
     <string name="video_wrong">Sai video?</string>
     <string name="video_find">Tìm video</string>
+    <string name="song_edit_lyrics_check">Kiểm tra nguồn khác</string>
 </resources>

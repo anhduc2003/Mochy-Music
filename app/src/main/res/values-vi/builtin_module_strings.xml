@@ -13,4 +13,5 @@
     <string name="builtin_module_account_region">Theo tài khoản của bạn</string>
     <string name="builtin_module_account_region_description">Tìm trong danh mục của quốc gia gắn với tài khoản Apple của bạn</string>
     <string name="builtin_module_region_description">Tìm trong danh mục %1$s. Những bài mà quốc gia của tài khoản bạn không có bản quyền vẫn có thể bị từ chối</string>
+    <string name="builtin_module_spotify_description">Kết nối tài khoản Spotify của bạn để dùng danh sách phát, album đã lưu, lịch sử nghe, sao chép liên kết và Canvas</string>
 </resources>
