@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="streaming_share_tile">Ứng dụng phát trực tuyến</string>
+    <string name="streaming_share_tile_hint">Spotify, Apple Music và nhiều dịch vụ khác</string>
+    <string name="streaming_share_title">Chia sẻ tới ứng dụng phát trực tuyến</string>
+    <string name="streaming_share_subtitle">Tìm bài hát này trên dịch vụ nhạc khác</string>
+    <string name="streaming_share_local_file">Tệp trên máy không có liên kết phát trực tuyến. Hãy chọn bài hát có nguồn trực tuyến.</string>
+    <string name="streaming_share_finding">Đang tìm bài hát này…</string>
+    <string name="streaming_share_copy">Sao chép liên kết</string>
+    <string name="streaming_share_open">Mở</string>
+    <string name="streaming_share_share">Chia sẻ</string>
+    <string name="streaming_share_chooser">Chia sẻ liên kết</string>
+    <string name="streaming_share_another">Chọn dịch vụ khác</string>
+    <string name="streaming_share_try_again">Thử lại</string>
+    <string name="streaming_share_copied">Đã sao chép liên kết %1$s</string>
+    <string name="streaming_share_found_by">Tìm thấy nhờ %1$s</string>
+    <string name="streaming_share_approximate">Chỉ tương đối: mục này mở trang tìm kiếm trên %1$s, không phải đúng bài hát đó</string>
+    <string name="streaming_share_no_resolver">Chưa bật trình phân giải liên kết nào. Hãy bật một cái trong Cài đặt, ở mục Chia sẻ tới ứng dụng phát trực tuyến.</string>
+    <string name="streaming_share_offline">Không kết nối được tới các trình phân giải liên kết. Kiểm tra kết nối và thử lại.</string>
+    <string name="streaming_share_not_found">Không tìm thấy bài hát này trên %1$s.</string>
+    <string name="settings_share_streaming_title">Chia sẻ tới ứng dụng phát trực tuyến</string>
+    <string name="settings_share_streaming_desc">Thêm một dòng vào bảng chia sẻ. Gửi liên kết của bài hát tới các trình phân giải bạn chọn bên dưới.</string>
+    <string name="settings_link_resolvers_title">Trình phân giải liên kết</string>
+    <string name="settings_link_resolvers_desc">Đang bật %1$d/%2$d, thử từ trên xuống</string>
+    <string name="link_resolvers_sheet_title">Trình phân giải liên kết</string>
+    <string name="link_resolvers_sheet_hint">Thử từ trên xuống cho đến khi một cái tìm ra bài hát. Giữ và kéo để đổi thứ tự.</string>
+    <string name="link_resolvers_add">Thêm trình phân giải</string>
+    <string name="link_resolvers_restore">Khôi phục mặc định</string>
+    <string name="link_resolvers_done">Xong</string>
+    <string name="link_resolvers_remove">Xóa</string>
+    <string name="link_resolvers_test">Kiểm tra</string>
+    <string name="link_resolvers_testing">Đang kiểm tra…</string>
+    <string name="link_resolvers_works">Chạy được</string>
+    <string name="link_resolvers_failed">Không chạy được, kiểm tra lại</string>
+    <string name="link_resolvers_kurl_public">Máy chủ Kurl công khai</string>
+    <string name="link_resolvers_self_host">Tự dựng Kurl của bạn (GitHub)</string>
+    <string name="link_resolvers_custom_title">Trình phân giải tương thích Kurl</string>
+    <string name="link_resolvers_custom_endpoint">Địa chỉ, ví dụ https://kurl.example.workers.dev</string>
+</resources>
