@@ -16,15 +16,19 @@
     <string name="rc_stats_every_day">Mọi ngày trong %1$s</string>
     <string name="rc_stats_every_month">Mọi tháng của năm %1$d</string>
     <plurals name="rc_stats_fact_songs">
+        <item quantity="one">%1$d bài hát</item>
         <item quantity="other">%1$d bài hát</item>
     </plurals>
     <plurals name="rc_stats_fact_artists">
+        <item quantity="one">%1$d nghệ sĩ</item>
         <item quantity="other">%1$d nghệ sĩ</item>
     </plurals>
     <plurals name="rc_stats_fact_albums">
+        <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d album</item>
     </plurals>
     <plurals name="rc_stats_fact_plays">
+        <item quantity="one">%1$d lượt phát</item>
         <item quantity="other">%1$d lượt phát</item>
     </plurals>
     <string name="rc_stats_dominant_genre">Thể loại nổi bật</string>
@@ -32,17 +36,21 @@
     <string name="rc_stats_genre_unavailable">Hiện chưa xác định được thể loại của bạn - lần đầu cần có kết nối mạng.</string>
     <string name="rc_stats_artist_love">Bạn thực sự rất thích nghe nghệ sĩ này</string>
     <plurals name="rc_stats_artist_row">
+        <item quantity="one">%1$s · %2$d lượt phát</item>
         <item quantity="other">%1$s · %2$d lượt phát</item>
     </plurals>
     <plurals name="rc_stats_artist_summary">
+        <item quantity="one">%1$s thời gian nghe và %2$d lượt phát từ %3$s</item>
         <item quantity="other">%1$s thời gian nghe và %2$d lượt phát từ %3$s</item>
     </plurals>
     <string name="rc_stats_song_number_one">Và bạn không hề hay biết, bài hát này là số 1 của bạn</string>
     <plurals name="rc_stats_song_row">
+        <item quantity="one">%1$s · %2$d lượt phát · %3$s</item>
         <item quantity="other">%1$s · %2$d lượt phát · %3$s</item>
     </plurals>
     <string name="rc_stats_song_from">%1$s của %2$s</string>
     <plurals name="rc_stats_song_summary">
+        <item quantity="one">%1$s thời gian nghe và %2$d lượt phát</item>
         <item quantity="other">%1$s thời gian nghe và %2$d lượt phát</item>
     </plurals>
     <string name="rc_stats_weekday_month">Tháng này, bạn hay nghe nhạc nhất vào</string>
@@ -220,4 +228,18 @@
         <item quantity="one">%1$s lượt phát</item>
         <item quantity="other">%1$s lượt phát</item>
     </plurals>
+    <string name="rw_card_user_yearly">%1$s | Hàng năm</string>
+    <string name="rw_card_yearly">Hàng năm</string>
+    <string name="rw_card_minutes_listened">phút đã nghe</string>
+    <string name="rw_card_times_listened">lần đã nghe</string>
+    <string name="rw_card_greeting">chào, là mình đây, %1$s!</string>
+    <string name="rw_card_greeting_anon">chào, là mình đây!</string>
+    <string name="rw_card_minutes_sentence">phút %1$s đã nghe\nnhạc trong năm nay!</string>
+    <string name="rw_card_minutes_sentence_anon">phút nghe nhạc\ntrong năm nay!</string>
+    <string name="rw_card_times_sentence">lần %1$s đã nghe\nnhạc trong năm nay!</string>
+    <string name="rw_card_times_sentence_anon">lần nghe nhạc\ntrong năm nay!</string>
+    <string name="rw_card_and_also">và còn</string>
+    <string name="rw_rotate_prompt">Hãy xoay điện thoại để xem Rewrap</string>
+    <string name="rw_banner_title">Rewrap %1$s”</string>
+    <string name="rw_banner_subtitle">đã có đây!</string>
 </resources>

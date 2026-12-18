@@ -119,4 +119,12 @@
     <string name="audiopass_usb_driver_libusb">libusb</string>
     <string name="audiopass_usb_driver_desc">Bản của riêng Mochy nói chuyện trực tiếp với DAC. libusb là thư viện mã nguồn mở mà nhiều ứng dụng nghe nhạc qua USB dùng; hãy thử nếu DAC bị lách tách, im lặng hoặc không khởi động được, rồi đổi lại nếu không khá hơn.</string>
     <string name="audiopass_value_db">%1$s dB</string>
+    <string name="audiopass_mode_native">Bản gốc</string>
+    <string name="audiopass_mode_native_desc">Mochy tự giải mã FLAC bằng libFLAC và gửi từng bài đến DAC ở đúng tần số của bài, cách tốt nhất mà điện thoại của bạn có. Chỉ khi DAC không nhận được tần số đó thì bộ lọc riêng của Mochy mới chuyển đổi.</string>
+    <string name="audiopass_blocker_mix_it">Tắt trộn trên danh sách phát đang phát (tắt trong cài đặt của danh sách phát đó)</string>
+    <string name="audiopass_now_converted">Độc quyền cho %1$s · %2$s → %3$s kHz · %4$s-bit. DAC không nhận được tần số riêng của bài nên bộ lọc của Mochy chuyển đổi nó.</string>
+    <string name="audiopass_now_turned_down">Thẳng đến %1$s · %2$s kHz · %3$s-bit, với Mochy giảm âm lượng. Tăng hết cỡ để có bit-perfect.</string>
+    <string name="audiopass_now_scaled">Độc quyền cho %1$s · %2$s kHz · %3$s-bit, nhưng khi âm lượng điện thoại dưới mức tối đa, Android có thể lấy mẫu lại. Để có bit-perfect, hãy giảm âm lượng amply rồi tăng điện thoại hết cỡ.</string>
+    <string name="audiopass_every_rate">Mọi tần số, kể cả những tần số DAC không liệt kê</string>
+    <string name="audiopass_every_rate_desc">Gửi bài hát ở đúng tần số của nó ngay cả khi DAC báo không phát được. Một số DAC phát hoàn hảo; số khác bị rè. Hãy thử, và tắt lại nếu tần số nào đó nghe tệ hơn.</string>
 </resources>

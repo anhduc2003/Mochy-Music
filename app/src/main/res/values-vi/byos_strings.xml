@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="module_adds_catalog">Danh mục &amp; tìm kiếm</string>
+    <string name="module_adds_cover">Ảnh bìa</string>
+    <string name="module_adds_canvas">Canvas</string>
+    <string name="byos_offline_badge">Chế độ ngoại tuyến cục bộ</string>
+    <string name="byos_no_pack_title">Chưa cài gói nguồn nào</string>
+    <string name="byos_no_pack_body">Mochy chạy ngoại tuyến cục bộ cho tới khi bạn thêm gói nguồn .mochypck để phát trực tuyến, tìm kiếm, lấy ảnh bìa hoặc lời bài hát.</string>
+    <string name="byos_import_pack">Nhập .mochypck</string>
+    <string name="byos_open_modules">Quản lý mô-đun &amp; gói</string>
+    <string name="modules_pack_verified">Gói chính thức đã xác minh</string>
+    <string name="modules_pack_community">Gói cộng đồng</string>
+    <string name="modules_pack_preinstalled">Cài sẵn</string>
+    <string name="modules_pack_trust_title">Cài gói cộng đồng?</string>
+    <string name="modules_pack_trust_body">Tệp .mochypck này không được ký bằng khoá của Mochy. Mã của nó chạy trong một hộp cát bị khoá, tách khỏi tệp, tài khoản đăng nhập và khoá của bạn, nhưng nó vẫn thấy những gì Mochy hỏi nó, như các bài hát bạn tìm. Chỉ thêm gói từ người bạn tin tưởng.</string>
+    <string name="modules_pack_fingerprint">SHA-256: %1$s</string>
+    <string name="modules_pack_providers_count">%1$d nhà cung cấp đi kèm</string>
+    <string name="modules_pack_invalid">Không thể xác minh tệp .mochypck đó: %1$s</string>
+    <string name="modules_choose_pack_or_zip">Chọn tệp .mochypck hoặc .zip</string>
+    <plurals name="modules_pack_brings">
+        <item quantity="one">Cũng thêm %d mô-đun</item>
+        <item quantity="other">Cũng thêm %d mô-đun</item>
+    </plurals>
+    <string name="modules_pack_module_in_pack">Có trong gói</string>
+    <string name="modules_pack_module_from_store">Từ cửa hàng mô-đun</string>
+    <plurals name="modules_pack_remove_modules">
+        <item quantity="one">Cũng xoá mô-đun mà nó đã thêm</item>
+        <item quantity="other">Cũng xoá %d mô-đun mà nó đã thêm</item>
+    </plurals>
+    <string name="modules_pack_skipped">%1$s không được thêm: %2$s</string>
+    <string name="pack_module_broken">Có lỗi khi thêm nó</string>
+    <string name="pack_module_store_failed">Không lấy được từ cửa hàng mô-đun</string>
+    <string name="pack_module_store_signed_out">Đăng nhập vào cửa hàng mô-đun để thêm nó</string>
+    <string name="pack_module_not_a_module">Đây không phải thứ mà gói có thể thêm</string>
+    <string name="pack_module_have_it">Bạn đã có nó rồi</string>
+    <string name="cipher_byos_status_pack">Do gói nguồn quản lý</string>
+    <string name="cipher_byos_status_none">Chưa cài gói phát trực tuyến nào</string>
+    <string name="cipher_byos_desc">Giải mã luồng phát và các script của trình phát nằm trong gói backend .mochypck bạn đã cài, không phải trong lõi Mochy.</string>
+    <string name="cipher_byos_refresh_done">Đã yêu cầu khởi động lại công cụ luồng phát trong gói đang dùng.</string>
+    <string name="cipher_byos_cleared">Đã xoá bộ nhớ đệm của công cụ luồng phát trong gói đang dùng.</string>
+</resources>

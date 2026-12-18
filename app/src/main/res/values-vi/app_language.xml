@@ -51,4 +51,12 @@
     <string name="settings_lyrics_order_override_detail">Mochy tìm lời bài hát theo ngôn ngữ của bài, rồi chọn bản nhiều tính năng nhất: hát đôi trước, rồi khớp từng từ, rồi giọng bè. Bật mục này để dùng thứ tự nhà cung cấp của riêng bạn. Lời sai ngôn ngữ hoặc không khớp từ vẫn bị loại. Bài đã có lời sẽ giữ nguyên cho đến khi bạn tải lại.</string>
     <string name="lyrics_sort_title">Sắp thứ tự nhà cung cấp</string>
     <string name="lyrics_sort_done">xong</string>
+    <string name="settings_haptics">Phản hồi rung</string>
+    <string name="settings_haptics_desc">Phản hồi xúc giác khi chạm vào nút, thẻ và các điều khiển</string>
+    <string name="settings_haptics_sensitivity">Độ nhạy rung</string>
+    <string name="settings_haptics_gentle">Nhẹ</string>
+    <string name="settings_haptics_gentle_desc">Rung khẽ, dứt khoát cho các thao tác hằng ngày</string>
+    <string name="settings_haptics_strong">Mạnh</string>
+    <string name="settings_haptics_strong_desc">Rung mạnh hơn, sâu hơn, bạn cảm nhận rõ</string>
+    <string name="settings_lyrics_sources">Nguồn lời bài hát</string>
 </resources>

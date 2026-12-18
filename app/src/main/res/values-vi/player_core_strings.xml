@@ -224,18 +224,23 @@
     <string name="pc_stat_dev_wired">Tai nghe có dây</string>
     <string name="pc_stat_dev_bluetooth">Thiết bị Bluetooth</string>
     <plurals name="pc_detail_songs">
+        <item quantity="one">%1$d bài hát</item>
         <item quantity="other">%1$d bài hát</item>
     </plurals>
     <plurals name="pc_detail_minutes">
+        <item quantity="one">%1$d phút</item>
         <item quantity="other">%1$d phút</item>
     </plurals>
     <plurals name="pc_artist_songs_in_library">
+        <item quantity="one">%1$d bài hát trong thư viện của bạn</item>
         <item quantity="other">%1$d bài hát trong thư viện của bạn</item>
     </plurals>
     <plurals name="pc_resync_looking_playlists">
+        <item quantity="one">Đang tìm bài hát mới trong %1$d danh sách phát…</item>
         <item quantity="other">Đang tìm bài hát mới trong %1$d danh sách phát…</item>
     </plurals>
     <plurals name="pc_resync_need_link">
+        <item quantity="one">%1$d lượt nhập cũ cần liên kết, hãy đồng bộ lại từ menu riêng của từng danh sách.</item>
         <item quantity="other">%1$d lượt nhập cũ cần liên kết, hãy đồng bộ lại từ menu riêng của từng danh sách.</item>
     </plurals>
     <string name="pc_stat_reverb">Vang</string>
@@ -260,4 +265,16 @@
     <string name="pc_button_m3_tonal">Material 3 tonal</string>
     <string name="pc_seek_m3_expressive_1">Material 3 Expressive 1</string>
     <string name="pc_lyrics_submitted_by">Người gửi</string>
+    <string name="pc_provider_search_title">Tìm trên nhà cung cấp</string>
+    <string name="pc_provider_search_hint">Tìm đúng bài hát trên một nhà cung cấp và buộc phát lại từ đầu.</string>
+    <string name="pc_provider_search_placeholder">Tìm bài hát hoặc nghệ sĩ…</string>
+    <string name="pc_provider_search_direct">Buộc khớp “%1$s” trên %2$s</string>
+    <string name="pc_provider_search_direct_sub">Gửi đúng truy vấn này thẳng tới nhà cung cấp và phát từ 0:00</string>
+    <string name="pc_provider_search_empty">Không tìm thấy kết quả khớp. Hãy sửa tiêu đề hoặc thử nhà cung cấp khác.</string>
+    <string name="pc_provider_search_no_providers">Bật một nhà cung cấp nguồn trong Mô-đun để tìm ở đây.</string>
+    <string name="pc_stat_source_loudness">Độ lớn của nguồn</string>
+    <string name="pc_stat_off">Tắt</string>
+    <string name="pc_lyrics_reading_source">Cách phát âm</string>
+    <string name="pc_lyrics_reading_in_hangul">%1$s, bằng Hangul</string>
+    <string name="pc_lyrics_reading_note">Cách phát âm được tính tự động nên vài từ có thể không khớp với cách hát thật.</string>
 </resources>

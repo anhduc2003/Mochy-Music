@@ -47,10 +47,22 @@
     <string name="profiles_backup_saved">Đã lưu câu hỏi dự phòng</string>
     <string name="profiles_save">Lưu</string>
     <plurals name="profiles_wrong_passcode">
+        <item quantity="one">Không phải rồi. Còn %1$d lần thử trước khi phải chờ một chút.</item>
         <item quantity="other">Không phải rồi. Còn %1$d lần thử trước khi phải chờ một chút.</item>
     </plurals>
     <plurals name="profiles_seconds">
         <item quantity="one">%1$d giây</item>
         <item quantity="other">%1$d giây</item>
     </plurals>
+    <string name="profiles_mochy_page">Trang Mochy</string>
+    <string name="profiles_edit_home">Sửa Trang chủ</string>
+    <string name="profiles_switch_to">chuyển sang</string>
+    <string name="edit_home_subtitle">Kéo để sắp xếp lại, vuốt sang trái để xoá</string>
+    <string name="edit_home_hidden">Thêm lại</string>
+    <string name="edit_home_reset">Đặt lại</string>
+    <string name="edit_home_remove_cd">Xoá mục</string>
+    <string name="edit_home_add_cd">Thêm lại mục</string>
+    <string name="edit_home_reorder_cd">Kéo để sắp xếp lại</string>
+    <string name="home_section_recommendations">Chọn cho bạn</string>
+    <string name="home_section_discover_feed">Bảng tin khám phá</string>
 </resources>

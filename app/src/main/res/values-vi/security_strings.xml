@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_settings">Bảo mật &amp; riêng tư</string>
+    <string name="security_section_lock">Khoá</string>
+    <string name="security_passcode_lock">Khoá bằng mã</string>
+    <string name="security_passcode_lock_desc">Hỏi mã của hồ sơ mỗi khi Mochy khởi động. Nhạc vẫn phát từ thông báo.</string>
+    <string name="security_section_privacy">Riêng tư</string>
+    <string name="security_block_audio">Chặn ghi âm thanh</string>
+    <string name="security_block_audio_desc">Ứng dụng ghi màn hình và các ứng dụng khác nhận im lặng thay vì nhạc của bạn. Phụ đề trực tiếp vẫn hoạt động.</string>
+    <string name="security_section_network">Mạng</string>
+    <string name="security_allow_http">Cho phép HTTP</string>
+    <string name="security_allow_http_desc">Cho phép mô-đun dùng http thường tới một máy chủ trên điện thoại này, như máy chủ trong Termux, hoặc trên mạng nhà và Tailscale. Internet luôn dùng https, và mô-đun trên điện thoại này chỉ tới được đúng cổng mà nó được thêm vào.</string>
+    <string name="security_section_modules">Mô-đun</string>
+    <string name="security_allow_unverified">Cho phép mô-đun script chưa xác minh</string>
+    <string name="security_allow_unverified_off">Mô-đun script không được Mochy ký vẫn bị chặn.</string>
+    <string name="security_allow_unverified_on">Bật. Mochy vẫn cảnh báo bạn mỗi lần bạn thêm một cái.</string>
+    <string name="security_allow_unverified_until">Bật đến %1$s. Mochy vẫn cảnh báo bạn mỗi lần bạn thêm một cái.</string>
+    <string name="unverified_sure_title">Bạn chắc chưa?</string>
+    <string name="unverified_sure_body">Mô-đun script có thể làm bất cứ gì với Mochy, kể cả lấy tài khoản của bạn. Mô-đun thường chạy trong hộp cát, nhưng script này chạy ngoài hộp cát!</string>
+    <string name="unverified_for_a_week">Có, tắt sau 1 tuần</string>
+    <string name="unverified_keep_on">Có, mình đồng ý</string>
+    <string name="unverified_allow_phrase">tôi đồng ý chấp nhận rủi ro khi bỏ qua cảnh báo này</string>
+    <string name="warning_type_this">Nhập: %1$s</string>
+    <string name="unverified_add_title">Mô-đun này chạy script chưa xác minh bên trong Mochy</string>
+    <string name="unverified_add_body">Bạn đã bật bỏ qua cho những thứ này, nhưng bọn mình sẽ luôn nhắc bạn. Dùng nó có thể gây rắc rối trên điện thoại: Mochy tự làm những việc không được yêu cầu, và tài khoản, tích hợp của bạn bị xâm nhập. Mochy sẽ KHÔNG đưa ra trợ giúp hay hỗ trợ nào nếu điều đó xảy ra. Giờ hãy nhập vào ô:</string>
+    <string name="unverified_add_phrase">tôi chấp nhận rủi ro khi dùng %1$s và sẽ đổ lỗi cho %2$s nếu có chuyện xảy ra</string>
+    <string name="unverified_add_phrase_no_author">tôi chấp nhận rủi ro khi dùng %1$s và sẽ đổ lỗi cho tác giả của nó nếu có chuyện xảy ra</string>
+    <string name="modules_blocked_not_signed_note">Mặc định Mochy chặn các mô-đun này. Bạn có thể tắt trong Cài đặt &gt; Bảo mật &amp; riêng tư.</string>
+    <string name="modules_batch_unverified_alone">Hãy thêm riêng cái này, bạn cần xác nhận rủi ro trước.</string>
+</resources>

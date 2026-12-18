@@ -170,4 +170,24 @@
     <string name="tutorial_song_verity">It\'s me, It\'s Verity</string>
     <string name="tutorial_artist_verity">Horror Skunx</string>
     <string name="tutorial_lyric_verity">It\'s me, it\'s Verity</string>
+    <string name="onb_pack_title">Hãy chọn một gói mô-đun thiết yếu</string>
+    <string name="onb_pack_body">Ví dụ bạn muốn phát trực tuyến. Gói mô-đun có thể mang theo backend phát trực tuyến riêng, phần tìm kiếm và nhiều tính năng. Tiếp theo, bọn mình chỉ hiện những gói mô-đun thiết yếu để phát trực tuyến. Bạn có thể bỏ qua và cài bất cứ lúc nào từ cửa hàng mô-đun. Cho tới khi cài một gói mô-đun thiết yếu, Mochy vẫn hoạt động đầy đủ như một trình phát ngoại tuyến, chỉ dùng nhạc trên máy.</string>
+    <string name="onb_pack_note">Gói mô-đun đến từ bên thứ ba, nên yêu cầu gỡ bỏ xin gửi cho chủ sở hữu của chúng. Mochy chỉ cấp cho gói mô-đun một nơi để chạy.</string>
+    <string name="onb_pack_skip">thôi, bỏ qua. Mình ở lại ngoại tuyến</string>
+    <string name="essentials_title">Thiết yếu</string>
+    <string name="essentials_subtitle">Hiện tại, bạn chỉ chọn được một</string>
+    <string name="essentials_by">bởi %1$s</string>
+    <string name="essentials_by_version">bởi %1$s · %2$s</string>
+    <string name="essentials_loading">Đang tìm gói thiết yếu…</string>
+    <string name="essentials_unavailable">Không tải được danh sách. Hãy kiểm tra kết nối và thử lại.</string>
+    <string name="essentials_empty">Chưa có gói thiết yếu nào. Hãy bỏ qua bây giờ và thêm sau từ cửa hàng mô-đun.</string>
+    <string name="essentials_installing">Đang cài…</string>
+    <string name="essentials_installed">Đã cài</string>
+    <string name="essentials_preinstalled">Cài sẵn</string>
+    <string name="essentials_preinstalled_note">Đi kèm Mochy. Bạn có thể tắt bất cứ lúc nào trong Cài đặt → Mô-đun.</string>
+    <string name="essentials_install_changed">Tệp của gói này đã thay đổi kể từ khi được duyệt nên nó không được cài.</string>
+    <string name="essentials_install_broken">Không cài được gói này. Hãy thử lại sau.</string>
+    <string name="essentials_install_offline">Không tải được gói này. Hãy kiểm tra kết nối và thử lại.</string>
+    <string name="essentials_install_not_signed">Gói này không được ký cho phiên bản Mochy này.</string>
+    <string name="essentials_install_no_release">Gói này chưa có bản phát hành nào để cài.</string>
 </resources>
