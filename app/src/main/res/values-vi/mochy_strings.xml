@@ -98,9 +98,11 @@
     <string name="rotating_thumbnail_desc">Bật hiệu ứng xoay cho ảnh bìa</string>
     <string name="already_in_playlist">Đã tồn tại trong danh sách phát:</string>
     <plurals name="n_element">
+        <item quantity="one">%d mục</item>
         <item quantity="other">%d mục</item>
     </plurals>
     <plurals name="n_time">
+        <item quantity="one">%d lần</item>
         <item quantity="other">%d lần</item>
     </plurals>
     <string name="seek_backward">5 giây lùi lại</string>
@@ -317,6 +319,7 @@
     <string name="scrobble_now_playing">Đang phát</string>
     <string name="scrobble_send_likes">Gửi lượt thích</string>
     <plurals name="scrobble_plays_waiting">
+        <item quantity="one">%d lượt nghe đang chờ gửi</item>
         <item quantity="other">%d lượt nghe đang chờ gửi</item>
     </plurals>
     <string name="scrobble_all_sent">Đã gửi hết</string>
@@ -415,6 +418,7 @@
     <string name="wrapped_create_playlist">Tạo danh sách phát</string>
     <string name="wrapped_playlist_saved">Đã lưu danh sách phát</string>
     <plurals name="profiles_count">
+        <item quantity="one">%d hồ sơ</item>
         <item quantity="other">%d hồ sơ</item>
     </plurals>
     <string name="equalizer_header">Bộ chỉnh âm</string>
@@ -423,6 +427,7 @@
     <string name="system_equalizer">Bộ chỉnh âm hệ thống</string>
     <string name="eq_disabled">Đã tắt</string>
     <plurals name="band_count">
+        <item quantity="one">%d dải</item>
         <item quantity="other">%d dải</item>
     </plurals>
     <string name="delete_profile_desc">Xóa hồ sơ</string>
@@ -847,6 +852,7 @@
     <string name="video_mode_whole_video">Hiện toàn bộ video</string>
     <string name="video_mode_whole_video_desc">Khi tắt, video sẽ được phóng to để lấp đầy màn hình</string>
     <plurals name="video_mode_seek_seconds">
+        <item quantity="one">%d giây</item>
         <item quantity="other">%d giây</item>
     </plurals>
     <string name="song_share_menu">chia sẻ bài hát</string>
@@ -955,6 +961,7 @@
     <string name="settings_blend_skips">Hòa trộn khi chuyển bài</string>
     <string name="settings_blend_ahead">Số bài tải trước</string>
     <plurals name="settings_blend_ahead_value">
+        <item quantity="one">%d bài hát</item>
         <item quantity="other">%d bài hát</item>
     </plurals>
     <string name="settings_blend_ahead_desc">Tải trước nhiều bài hơn giúp chuyển mượt khi bạn bấm qua nhiều bài liên tiếp. Sẽ tốn thêm một chút dữ liệu.</string>
@@ -1232,4 +1239,19 @@
     <string name="song_share_caption">%1$s · %2$s</string>
     <string name="module_youtube_name">YouTube Music</string>
     <string name="transition_crossmix">CrossMix</string>
+    <string name="copy_mochy_playlist_link">Sao chép liên kết danh sách phát Mochy</string>
+    <string name="copy_yt_playlist_link">Sao chép liên kết danh sách phát YouTube</string>
+    <string name="mochy_playlist_link_copied">Đã sao chép liên kết danh sách phát Mochy</string>
+    <string name="yt_playlist_link_copied">Đã sao chép liên kết danh sách phát YouTube</string>
+    <string name="playlist_sharing_link">Đang tạo liên kết danh sách phát Mochy…</string>
+    <string name="playlist_share_link_failed">Không tạo được liên kết danh sách phát Mochy</string>
+    <string name="computer_songs_title">Bài hát trên %1$s</string>
+    <string name="computer_songs_count">%1$d bài hát. Chạm vào một bài để phát từ máy tính.</string>
+    <string name="computer_songs_empty">%1$s chưa chia sẻ bài hát nào. Hãy bật chia sẻ bài hát trong Mochy ở đó và giữ nó mở.</string>
+    <string name="computer_save">Sao chép sang điện thoại này</string>
+    <string name="computer_copying">Đang sao chép %1$s sang điện thoại này…</string>
+    <string name="computer_copied">%1$s đã ở trên điện thoại này, trong Music/Mochy</string>
+    <string name="computer_copy_failed">Không sao chép được %1$s. Hãy kiểm tra cả hai cùng mạng Wi-Fi và thử lại.</string>
+    <string name="ai_music_menu">Đây là nhạc AI</string>
+    <string name="ai_music_done">Bọn mình sẽ giữ %1$s khỏi phần gợi ý của bạn</string>
 </resources>

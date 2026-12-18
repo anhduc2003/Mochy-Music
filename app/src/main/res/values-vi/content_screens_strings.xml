@@ -105,4 +105,31 @@
     <string name="about_license_open_online">Xem trên GitHub →</string>
     <string name="about_license_failed">Không đọc được tệp giấy phép đi kèm.</string>
     <string name="donate_thank_you_title">Arigatou! :3</string>
+    <string name="search_category_users">Người dùng Mochy</string>
+    <string name="search_users_sign_in">Đăng nhập Mochy Socials để tìm người dùng</string>
+    <string name="search_users_sign_in_action">Mở Socials</string>
+    <string name="search_users_min_chars">Nhập ít nhất 2 ký tự để tìm người dùng Mochy</string>
+    <string name="search_users_empty">Không tìm thấy người dùng Mochy nào</string>
+    <string name="search_users_see_all">Xem tất cả</string>
+    <string name="playlist_menu_duplicates">Xoá bài trùng</string>
+    <string name="playlist_menu_duplicates_desc">Xem lại các bài hát có trong đây nhiều hơn một lần</string>
+    <string name="duplicates_title">Bài trùng</string>
+    <string name="duplicates_looking">Đang tìm các bài hát có trong đây hai lần…</string>
+    <string name="duplicates_none">Mỗi bài trong danh sách phát này chỉ có một lần.</string>
+    <string name="duplicates_hint">Các bản sao được đánh dấu sẽ bị xoá. Bản lặp lại của cùng bài được đánh dấu sẵn cho bạn, các phiên bản khác như video nhạc thì được giữ trừ khi bạn đánh dấu.</string>
+    <string name="duplicates_group">%1$s · %2$s</string>
+    <string name="duplicates_row_first">Bản đầu trong danh sách phát · #%1$d</string>
+    <string name="duplicates_row_same">Cùng bài hát lặp lại · #%1$d</string>
+    <string name="duplicates_row_video">Video nhạc · #%1$d</string>
+    <string name="duplicates_row_version">Phiên bản khác · #%1$d</string>
+    <string name="duplicates_nothing_ticked">Đánh dấu một bản sao để xoá</string>
+    <string name="duplicates_removing">Đang xoá…</string>
+    <plurals name="duplicates_remove">
+        <item quantity="one">Xoá %d bài hát</item>
+        <item quantity="other">Xoá %d bài hát</item>
+    </plurals>
+    <plurals name="duplicates_removed">
+        <item quantity="one">Đã xoá %1$d bài trùng khỏi %2$s</item>
+        <item quantity="other">Đã xoá %1$d bài trùng khỏi %2$s</item>
+    </plurals>
 </resources>

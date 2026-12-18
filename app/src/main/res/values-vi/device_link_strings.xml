@@ -106,4 +106,17 @@
     <string name="remote_volume_down">Giảm âm lượng</string>
     <string name="remote_volume_up">Tăng âm lượng</string>
     <string name="link_section_youtube">YouTube</string>
+    <string name="remote_settings_follow">Khi bạn điều khiển %1$s, cài đặt bạn đổi ở đây cũng đổi ở đó.</string>
+    <string name="link_section_now_playing">Đang phát</string>
+    <string name="link_setting_pause_on_mute">Tạm dừng khi tắt tiếng</string>
+    <string name="link_setting_remember_state">Ghi nhớ hàng đợi</string>
+    <string name="link_setting_keep_shuffle">Giữ bật phát ngẫu nhiên</string>
+    <string name="link_setting_hide_explicit">Ẩn bài hát có nội dung nhạy cảm</string>
+    <string name="link_setting_lyrics_blur">Làm mờ những dòng lời ở xa hơn</string>
+    <string name="link_setting_animated_covers">Ảnh bìa động</string>
+    <string name="link_setting_animated_covers_best">Ảnh bìa động nét nhất</string>
+    <string name="link_setting_video_background">Video nhạc phía sau trình phát</string>
+    <string name="remote_menu_song_details">Chi tiết bài hát</string>
+    <string name="remote_menu_youtube_video">Video YouTube</string>
+    <string name="remote_menu_high_quality_covers">Ảnh bìa chất lượng cao</string>
 </resources>

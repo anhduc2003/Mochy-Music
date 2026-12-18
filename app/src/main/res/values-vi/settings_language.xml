@@ -248,4 +248,32 @@
 <string name="settings_island_lyrics_permission">Bật cập nhật trực tiếp cho Mochy để lời bài hát hiện được trên đảo</string>
 <string name="island_lyrics_channel">Lời bài hát trên đảo</string>
 <string name="island_lyrics_song">%1$s · %2$s</string>
+    <string name="canvas_providers">Nhà cung cấp Canvas</string>
+    <string name="settings_up_next_from">Phát tiếp theo từ</string>
+    <string name="playback_run_in_background">Để Mochy chạy nền</string>
+    <string name="playback_run_in_background_desc">có thể điện thoại của bạn đang tắt mochy khi đóng ứng dụng</string>
+    <string name="settings_island_lyrics_lead">Hiện lời sớm</string>
+    <string name="settings_section_recommendations">Gợi ý</string>
+    <string name="settings_hide_ai_music">Ẩn nhạc do AI tạo</string>
+    <string name="settings_hide_ai_music_desc">Giữ ảnh bìa AI và bài hát do AI tạo khỏi Trang chủ, radio và tự động phát</string>
+    <string name="settings_ai_artists">Nghệ sĩ bạn đánh dấu là AI</string>
+    <string name="settings_ai_artists_none">Chưa có ai</string>
+    <plurals name="settings_ai_artists_count">
+        <item quantity="one">%d nghệ sĩ</item>
+        <item quantity="other">%d nghệ sĩ</item>
+    </plurals>
+    <string name="ai_artists_title">Nghệ sĩ bạn đánh dấu là AI</string>
+    <string name="ai_artists_hint">Các nghệ sĩ này bị loại khỏi Trang chủ, radio và tự động phát. Chạm vào một người để cho quay lại.</string>
+    <string name="ai_artists_empty">Chưa có gì ở đây. Khi một bài AI lọt qua, mở menu của trình phát và chạm vào Đây là nhạc AI.</string>
+    <string name="ai_artists_show_again">Hiện lại</string>
+    <string name="settings_grid_section_recommendations">Gợi ý</string>
+    <string name="settings_grid_section_audio">Âm thanh</string>
+    <string name="settings_grid_section_behaviour_looks">Hành vi và giao diện ứng dụng</string>
+    <string name="settings_grid_section_integrations_module">Tích hợp &amp; mô-đun</string>
+    <string name="settings_grid_section_app_usage">Dung lượng ứng dụng</string>
+    <string name="settings_storage_manager">Quản lý bộ nhớ</string>
+    <string name="settings_grid_crumb">cài đặt/%1$s</string>
+    <string name="settings_view_label">chế độ xem</string>
+    <string name="settings_view_grid">Dạng lưới</string>
+    <string name="settings_view_list">Dạng danh sách</string>
 </resources>

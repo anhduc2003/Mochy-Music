@@ -330,6 +330,7 @@
     <string name="ps_style_repeat_one">Lặp một bài</string>
     <string name="ps_style_no_synced_lyrics">Bài hát này chưa có lời đồng bộ</string>
     <plurals name="ps_share_lines_selected">
+        <item quantity="one">%1$d dòng đã chọn</item>
         <item quantity="other">%1$d dòng đã chọn</item>
     </plurals>
     <string name="ps_studio_bg_custom_image">Ảnh từ thiết bị</string>
@@ -343,4 +344,37 @@
     <string name="ps_action_comments">Bình luận</string>
     <string name="ps_comments_only_soundcloud">Bình luận chỉ có với bài trên SoundCloud</string>
     <string name="ps_ipod_cover_flow">Cover Flow</string>
+    <string name="ps_device_link_play_there">Mochy · chạm để phát ở đó</string>
+    <string name="ps_device_link_playing_there">Mochy · đang phát ở đó</string>
+    <string name="ps_remote_stream_from">Đang phát trên %1$s từ %2$s</string>
+    <string name="ps_studio_lock_screen">Màn hình khoá</string>
+    <string name="ps_lock_off_title">Tắt</string>
+    <string name="ps_lock_off_desc">Dùng màn hình khoá mặc định của điện thoại</string>
+    <string name="ps_lock_exit">Thoát</string>
+    <string name="ps_lock_allow_bg">Cho phép hiện trên màn hình khoá</string>
+    <string name="ps_lock_mode_player">Kiểu trình phát</string>
+    <string name="ps_lock_mode_lock">Kiểu màn hình khoá</string>
+    <string name="ps_lock_always_on">Luôn bật</string>
+    <string name="ps_lock_always_on_desc">Giữ màn hình sáng khi trình phát màn hình khoá đang hiện</string>
+    <string name="ps_lock_module_options">Tuỳ chọn kiểu</string>
+    <string name="ps_lock_module_options_desc">Tuỳ chỉnh kiểu màn hình khoá này</string>
+    <string name="settings_reading_in_hangul">Cách đọc bằng Hangul (tiếng Nhật, tiếng Trung)</string>
+    <string name="ps_translate_engine">Công cụ dịch</string>
+    <string name="ps_translate_engine_google">Google Translate (miễn phí, không cần khoá)</string>
+    <string name="ps_translate_engine_ollama">Ollama (máy tính của bạn)</string>
+    <string name="ps_translate_engine_custom">Tuỳ chỉnh (tương thích OpenAI)</string>
+    <string name="ps_translate_engine_google_hint">Dùng được mà không cần tài khoản. Chọn một công cụ AI để có lời tự nhiên hơn, phát âm bằng chữ của bạn và theo đúng ý bạn.</string>
+    <string name="ps_translate_key_missing_hint">Chưa có khoá nên Google Translate được dùng cho tới khi bạn thêm.</string>
+    <string name="ps_translate_api_key">Khoá API</string>
+    <string name="ps_translate_api_key_optional">Khoá API (nếu máy chủ của bạn cần)</string>
+    <string name="ps_translate_key_where">Lấy khoá tại %1$s</string>
+    <string name="ps_translate_api_url">Địa chỉ máy chủ</string>
+    <string name="ps_translate_model">Mô hình</string>
+    <string name="ps_translate_model_hint">Tên mô hình mà máy chủ của bạn dùng</string>
+    <string name="ps_translate_mode">Cách dịch</string>
+    <string name="ps_translate_mode_meaning">Nghĩa (bản dịch)</string>
+    <string name="ps_translate_mode_sound">Phát âm bằng chữ của ngôn ngữ đích</string>
+    <string name="ps_translate_mode_romanized">La Mã hoá (chữ Latinh)</string>
+    <string name="ps_translate_wishes">Điều bạn muốn ở AI</string>
+    <string name="ps_translate_wishes_hint">ví dụ: giọng thân mật, giữ hát được, để nguyên tên riêng</string>
 </resources>

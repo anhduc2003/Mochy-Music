@@ -35,4 +35,22 @@
     <string name="aq_fmt_high">~160 kbps · Opus</string>
     <string name="aq_fmt_medium">~128 kbps · AAC</string>
     <string name="aq_fmt_low">~50–70 kbps · Opus</string>
+    <string name="aq_page_title">Chất lượng âm thanh</string>
+    <string name="aq_section_streaming_options">Tuỳ chọn phát trực tuyến</string>
+    <string name="aq_studio_only">Chỉ dùng bản studio</string>
+    <string name="aq_fast_start_upgrade">Phát chất lượng thấp trước thay vì chờ tải tệp lossless</string>
+    <string name="aq_provider_wait">Chờ nhà cung cấp</string>
+    <string name="aq_streaming_order">Thứ tự phát trực tuyến</string>
+    <string name="aq_streaming_order_sub">kéo để sắp xếp, vuốt để xoá khỏi thứ tự</string>
+    <string name="aq_download_order">Thứ tự tải xuống</string>
+    <string name="aq_download_order_sub">thứ tự khi không khả dụng</string>
+    <string name="aq_add_provider">Thêm nhà cung cấp</string>
+    <string name="aq_add_provider_empty">Mọi nhà cung cấp khả dụng đều đã có trong thứ tự này</string>
+    <string name="aq_open_modules">Duyệt mô-đun</string>
+    <string name="aq_remove_from_order">Xoá</string>
+    <string name="aq_empty_order">Chưa có nhà cung cấp nào trong thứ tự. Chạm + để thêm.</string>
+    <string name="aq_sheet_stream_sub">Chất lượng phát trực tuyến</string>
+    <string name="aq_sheet_download_sub">Chất lượng tải xuống</string>
+    <string name="aq_quality_hires">Lossless Hi-Res</string>
+    <string name="aq_upgrading_note">Đang nâng từ %1$s lên %2$s bằng %3$s…</string>
 </resources>
