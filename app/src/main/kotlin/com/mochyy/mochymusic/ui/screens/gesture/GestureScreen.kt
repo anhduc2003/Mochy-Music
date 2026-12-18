@@ -112,8 +112,6 @@ import com.mochyy.mochymusic.ui.screens.settings.BottomBarHighlightKey
 import com.mochyy.mochymusic.ui.screens.settings.TopBarHighlightKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 
 private val CardPadding = 20.dp
 
@@ -198,8 +196,8 @@ fun CustomisationScreen(navController: NavController) {
         }
     }
 
-    // the page scrolls one way: the box carries the scroll modifier, the list lays itself out whole
-    val scroll = rememberScrollState()
+    // the list scrolls itself: a lazy list measured inside a vertical scroller gets an unbounded
+    // height and compose throws, so the box only holds the background
     val contentMaxWidth = if (landscape) LandscapePageMaxWidth else PageMaxWidth
 
     CompositionLocalProvider(LocalSettingsScroll provides settingsScroll) {
@@ -207,8 +205,7 @@ fun CustomisationScreen(navController: NavController) {
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (com.mochyy.mochymusic.ui.component.LocalHasCustomAppBackground.current) Color.Transparent else Color.Black)
-                .verticalScroll(scroll),
+                .background(if (com.mochyy.mochymusic.ui.component.LocalHasCustomAppBackground.current) Color.Transparent else Color.Black),
         ) {
             LazyColumn(
                 state = listState,
