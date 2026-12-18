@@ -452,7 +452,7 @@ class ServiceIntegrationViewModel @Inject constructor(
                             ),
                         )
                     }
-                    TopToaster.show(text = "Started ${mod.info.name} Radio (${items.size} songs)", thumbnail = seed.artworkUrl)
+                    TopToaster.show(text = "Đã bật radio ${mod.info.name} (${items.size} bài)", thumbnail = seed.artworkUrl)
                 }
             } finally {
                 _state.update { if (it.busyTrackKey == key) it.copy(busyTrackKey = null) else it }

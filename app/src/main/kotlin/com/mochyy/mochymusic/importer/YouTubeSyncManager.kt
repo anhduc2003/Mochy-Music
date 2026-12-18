@@ -179,13 +179,13 @@ class YouTubeSyncManager @Inject constructor(
             try {
                 message = block()
             } catch (e: CancellationException) {
-                message = "Stopped."
+                message = "Đã dừng."
                 throw e
             } catch (e: SyncPreconditionException) {
                 message = e.message
             } catch (e: Exception) {
                 Timber.e(e, "YouTube sync task failed")
-                message = "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
+                message = "Đã xảy ra lỗi: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 val lastSynced = runCatching { context.dataStore.get(LastFullSyncKey, 0L) }.getOrDefault(0L)
                 _state.value = YtSyncState(

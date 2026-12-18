@@ -154,7 +154,7 @@ internal class StatusWindow(
         // Old y=0 preferences are clamped below the status bar when shown.
         x = savedX ?: 0
         y = savedY ?: safeBounds().top
-        title = "Floating lyrics"
+        title = "Lời bài hát nổi"
     }
 
     // false when the system refused the window, the permission was taken back most likely

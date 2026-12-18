@@ -139,7 +139,7 @@ internal fun TreeQueueScreen(
             if (!queue.title.isNullOrBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "ROOT: /${queue.title}",
+                    text = "GỐC: /${queue.title}",
                     color = muted,
                     fontFamily = mono,
                     fontSize = 12.sp,
@@ -168,7 +168,7 @@ internal fun TreeQueueScreen(
                     item(key = "branch_history") {
                         TreeBranchHeader(
                             connector = "├─ ",
-                            label = "HISTORY [${history.size}]",
+                            label = "LỊCH SỬ [${history.size}]",
                             expanded = historyOpen,
                             color = muted,
                             fontFamily = mono,
@@ -207,7 +207,7 @@ internal fun TreeQueueScreen(
                     val hasUpNext = upNext.isNotEmpty()
                     TreeBranchHeader(
                         connector = if (hasUpNext) "├─ " else "└─ ",
-                        label = "NOW_PLAYING",
+                        label = "ĐANG PHÁT",
                         expanded = true,
                         color = accent,
                         fontFamily = mono,
@@ -248,7 +248,7 @@ internal fun TreeQueueScreen(
                 item(key = "branch_upnext") {
                     TreeBranchHeader(
                         connector = "└─ ",
-                        label = "UP_NEXT [${upNext.size}]",
+                        label = "TIẾP THEO [${upNext.size}]",
                         expanded = upNextOpen,
                         color = ink,
                         fontFamily = mono,

@@ -150,11 +150,11 @@ class ServiceSyncEngine @Inject constructor(
         scope.launch {
             if (!ServiceIntegrationBackend.isSignedIn(serviceId)) return@launch
             if (!context.isInternetConnected()) {
-                updateStatus(serviceId) { it.copy(message = "Offline — history sync will resume when connected.") }
+                updateStatus(serviceId) { it.copy(message = "Đang ngoại tuyến — đồng bộ lịch sử sẽ tiếp tục khi có mạng.") }
                 return@launch
             }
             mutexFor(serviceId).withLock {
-                updateStatus(serviceId) { it.copy(running = true, label = "Syncing all-time history…", message = null) }
+                updateStatus(serviceId) { it.copy(running = true, label = "Đang đồng bộ lịch sử mọi thời…", message = null) }
                 try {
                     val added = syncHistoryLocked(serviceId)
                     val archived = ServiceHistoryArchive.count(context, serviceId)
@@ -310,7 +310,7 @@ class ServiceSyncEngine @Inject constructor(
         val mod = ServiceIntegrationBackend.module(serviceId) ?: return
         if (!ServiceIntegrationBackend.isSignedIn(serviceId)) return
         if (!context.isInternetConnected()) {
-            if (manual) updateStatus(serviceId) { it.copy(message = "No internet connection.") }
+            if (manual) updateStatus(serviceId) { it.copy(message = "Không có kết nối mạng.") }
             return
         }
 
@@ -320,7 +320,7 @@ class ServiceSyncEngine @Inject constructor(
         val syncPlaylists = context.dataStore.get(keys.syncPlaylists, true)
 
         mutexFor(serviceId).withLock {
-            updateStatus(serviceId) { it.copy(running = true, label = "Syncing ${mod.info.name}…", message = null) }
+            updateStatus(serviceId) { it.copy(running = true, label = "Đang đồng bộ ${mod.info.name}…", message = null) }
             try {
                 var historyAdded = 0
                 var likesAdded = 0
@@ -337,7 +337,7 @@ class ServiceSyncEngine @Inject constructor(
                     }
                     val histDef = async {
                         if (syncHistory) {
-                            updateStatus(serviceId) { it.copy(label = "Archiving listening history…") }
+                            updateStatus(serviceId) { it.copy(label = "Đang lưu trữ lịch sử nghe…") }
                             syncHistoryLocked(serviceId)
                         } else {
                             0
@@ -350,14 +350,14 @@ class ServiceSyncEngine @Inject constructor(
                 if (syncLikes) {
                     val likedCol = prefetchedPlaylists.firstOrNull { it.isLiked }
                     if (likedCol != null) {
-                        updateStatus(serviceId) { it.copy(label = "Checking liked songs…") }
+                        updateStatus(serviceId) { it.copy(label = "Đang kiểm tra bài hát đã thích…") }
                         likesAdded = syncLikedCollectionLocked(serviceId, likedCol, maxTracks = if (manual) 200 else 50)
                     }
                 }
                 if (syncPlaylists) {
                     val userPlaylists = prefetchedPlaylists.filterNot { it.isLiked || it.isLibrary }
                     if (userPlaylists.isNotEmpty()) {
-                        updateStatus(serviceId) { it.copy(label = "Checking playlists…") }
+                        updateStatus(serviceId) { it.copy(label = "Đang kiểm tra danh sách phát…") }
                         playlistsUpdated = syncPlaylistsLocked(serviceId, userPlaylists, maxPlaylists = if (manual) 30 else 8)
                     }
                 }
@@ -448,7 +448,7 @@ class ServiceSyncEngine @Inject constructor(
             tracks = batch.map { it.track },
             matcher = matcher,
             onProgress = { done, total ->
-                updateStatus(serviceId) { it.copy(label = "Syncing history ($done/$total)…") }
+                updateStatus(serviceId) { it.copy(label = "Đang đồng bộ lịch sử ($done/$total)…") }
             },
         )
         matcher?.flush()
@@ -511,7 +511,7 @@ class ServiceSyncEngine @Inject constructor(
             tracks = candidates,
             matcher = matcher,
             onProgress = { done, total ->
-                updateStatus(serviceId) { it.copy(label = "Syncing liked songs ($done/$total)…") }
+                updateStatus(serviceId) { it.copy(label = "Đang đồng bộ bài hát đã thích ($done/$total)…") }
             },
         ).distinctBy { it.second.id }
         matcher?.flush()
@@ -555,7 +555,7 @@ class ServiceSyncEngine @Inject constructor(
             val imp = existingImported[remote.id] ?: return@forEachIndexed
             val localPlaylist = database.playlist(imp.playlistId).first() ?: return@forEachIndexed
             updateStatus(serviceId) {
-                it.copy(label = "Syncing playlist ${idx + 1}/${targets.size}: ${remote.name}…")
+                it.copy(label = "Đang đồng bộ danh sách phát ${idx + 1}/${targets.size}: ${remote.name}…")
             }
             val rawTracks = mod.playlistTracks(remote)
             if (rawTracks.isEmpty()) return@forEachIndexed

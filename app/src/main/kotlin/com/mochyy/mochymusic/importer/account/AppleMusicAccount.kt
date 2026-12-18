@@ -137,7 +137,7 @@ private class AppleMusicLibrary(
                 id = LIBRARY_SONGS_ID,
                 name = "Library songs",
                 trackCount = null,
-                subtitle = "Every song in your library, into Library → Songs",
+                subtitle = "Mọi bài hát trong thư viện của bạn, vào Thư viện → Bài hát",
                 isLibrary = true,
             ),
         )

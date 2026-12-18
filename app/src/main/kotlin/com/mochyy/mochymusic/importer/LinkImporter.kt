@@ -707,7 +707,7 @@ object LinkImporter {
         val queue = CatalogBackend.queue(videoIds = listOf(videoId)).getOrNull().orEmpty()
         val song = queue.firstOrNull()
         val track = song?.toImportedTrack() ?: ImportedTrack(
-            title = "YouTube track $videoId",
+            title = "Bài YouTube $videoId",
             artist = "",
             album = null,
             videoId = videoId,

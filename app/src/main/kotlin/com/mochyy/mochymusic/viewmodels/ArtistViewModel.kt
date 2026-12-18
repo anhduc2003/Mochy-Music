@@ -353,9 +353,9 @@ class ArtistViewModel @Inject constructor(
                 ?.items?.firstOrNull() as? SongItem
                 ?: return null
             return ArtistRelease(
-                label = "Highlight",
+                label = "Nổi bật",
                 title = top.title,
-                subtitle = top.album?.name ?: "Top song",
+                subtitle = top.album?.name ?: "Bài hát hay nhất",
                 thumbnailUrl = top.thumbnail,
                 dateLabel = null,
                 song = top,

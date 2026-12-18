@@ -67,7 +67,7 @@ internal class ImportSteps(
     }
 
     private suspend fun importLiked(matcher: TrackMatcher, tracks: List<ImportedTrack>, mirror: Boolean) {
-        val matched = matchAll(matcher, tracks, playlistName = null, label = "Liked songs").distinctBy { it.item.id }
+        val matched = matchAll(matcher, tracks, playlistName = null, label = "Bài hát đã thích").distinctBy { it.item.id }
         if (matched.isEmpty()) return
 
         database.withTransaction {
@@ -107,7 +107,7 @@ internal class ImportSteps(
 
     /** an account's whole song library: into the library's songs, and nowhere else */
     private suspend fun importLibrarySongs(matcher: TrackMatcher, tracks: List<ImportedTrack>) {
-        val matched = matchAll(matcher, tracks, playlistName = null, label = "Library songs").distinctBy { it.item.id }
+        val matched = matchAll(matcher, tracks, playlistName = null, label = "Bài hát trong thư viện").distinctBy { it.item.id }
         if (matched.isEmpty()) return
         database.withTransaction {
             matched.forEach { insert(it.item.toMediaMetadata()) }

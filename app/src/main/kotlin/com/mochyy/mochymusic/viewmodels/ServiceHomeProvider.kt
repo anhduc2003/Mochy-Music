@@ -234,7 +234,7 @@ object ServiceHomeProvider {
                                 title = artist.name,
                                 items = items,
                                 thumbnailUrl = artist.artworkUrl,
-                                label = "More like",
+                                label = "Giống nghệ sĩ này",
                             )
                         } else null
                     }
@@ -253,7 +253,7 @@ object ServiceHomeProvider {
                                 title = trackSeed.title,
                                 items = items,
                                 thumbnailUrl = trackSeed.artworkUrl,
-                                label = "Because you like",
+                                label = "Vì bạn thích",
                             )
                         } else null
                     } else null
@@ -270,7 +270,7 @@ object ServiceHomeProvider {
             }
             if (shortRotationItems.size >= 4) {
                 homeSections += HomePage.Section(
-                    title = "Your $serviceName Rotation",
+                    title = "Nghe nhiều trên $serviceName",
                     label = serviceName,
                     thumbnail = shortRotationItems.firstOrNull()?.thumbnail,
                     items = shortRotationItems,
@@ -284,7 +284,7 @@ object ServiceHomeProvider {
             }
             if (longFavItems.size >= 4) {
                 homeSections += HomePage.Section(
-                    title = "All-Time $serviceName Favorites",
+                    title = "Yêu thích mọi thời trên $serviceName",
                     label = serviceName,
                     thumbnail = longFavItems.firstOrNull()?.thumbnail,
                     items = longFavItems,
